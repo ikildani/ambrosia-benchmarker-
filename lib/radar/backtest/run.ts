@@ -19,12 +19,16 @@
  *              as_of <= 2024-06 with early stopping + Platt calibration on
  *              (2024-06, 2024-12], test on 2025 by the feed protocol (industry
  *              programs, primary rows, ownership states the default feed shows,
- *              ranked per month: feed_monthly_v2); write radar_score_models
- *              and radar_score_backtests. The gate (gateDecision) passes only when
- *              the candidate beats the active model on precision@100, top-decile
- *              lift AND AUC on the same rows; activation needs activate=1 (or
- *              activateStoredModel), never a scheduled run alone. dry_run=1 trains
- *              and reports without writing.
+ *              ranked per month); write radar_score_models and radar_score_backtests.
+ *              Since v7 (feed_monthly_v3_purged) train / calibration rows that share
+ *              a deal or a positive program with the test months are purged, with a
+ *              3-month embargo (purgeLabelOverlap), and the incumbent's recipe is
+ *              retrained on the same purged rows. The gate passes only when the
+ *              candidate beats it on precision@100, top-decile lift AND AUC, and a
+ *              1,000-resample company-cluster bootstrap puts the lower 95% bound of
+ *              the AUC and top-decile-lift gains above zero (bootstrapGate).
+ *              Activation needs activate=1 (or activateStoredModel), never a
+ *              scheduled run alone. dry_run=1 trains and reports without writing.
  *   done       No-op until reset (?reset=1) or retrain (?phase=train).
  *
  * Time budget per invocation is enforced by the caller (maxDuration 300 s,
@@ -40,7 +44,7 @@ import {
 } from '@/lib/radar/backtest/features';
 import {
   buildLabelEvents, dealNameKeys, labelSnapshot, monthlySnapshotDates, keepNegativeAsset,
-  ledgerEvents, mergeAndPropagate,
+  ledgerEvents, mergeAndPropagate, addMonths,
   SNAPSHOT_FROM, SNAPSHOT_TO, POSITIVE_DEAL_TYPES, LABEL_WINDOW_MONTHS,
   type LabelAsset, type LabelDeal, type LabelEvent, type LedgerLink,
 } from '@/lib/radar/backtest/labels';
@@ -51,7 +55,8 @@ import {
 import { trainGam } from '@/lib/radar/backtest/gam';
 import {
   computeMetrics, computeMonthlyMetrics, factorImportance, gateDecision, toBacktestSummary,
-  EVAL_PROTOCOL, MIN_POSITIVES_FOR_POWER, type MonthlyFeedMetrics,
+  bootstrapMonthlyDiff, bootstrapGate,
+  EVAL_PROTOCOL, MIN_POSITIVES_FOR_POWER, type MonthlyFeedMetrics, type BootstrapDiff,
 } from '@/lib/radar/backtest/metrics';
 import type { ScoreBacktestSummary } from '@/lib/radar/types';
 import { RADAR_OWNERSHIP_DEFAULT_EXCLUDED } from '@/lib/radar/vocab';
@@ -627,7 +632,7 @@ async function runSnapshotsPhase(
       if (Date.now() - startMs > MAX_RUNTIME_MS) { timedOut = true; break; }
       try {
         const { bundles, sourceErrorCounts } = await fetchFeatureBundles(supabase, wave, {
-          asOf: now, historyMonths: 144, includePublications: true, terminationCache,
+          asOf: now, historyMonths: 144, includePublications: true, includeActivity: true, terminationCache,
         });
         for (const [table, count] of Object.entries(sourceErrorCounts)) {
           if (count > 0 && !errors.some(e => e.startsWith(`source ${table}`))) errors.push(`source ${table} failed for ${count} compan${count === 1 ? 'y' : 'ies'} (features null)`);
@@ -682,6 +687,67 @@ export interface LoadedSnapshot {
    * feed_monthly_v2 protocol. Undefined = visible.
    */
   in_feed?: boolean;
+  /** Owning company (bootstrap cluster). */
+  company_id?: string | null;
+  /** Deal that made the row positive (purging). */
+  label_deal_id?: string | null;
+  label_deal_date?: string | null;
+}
+
+/**
+ * Embargo between the last training / calibration as_of and the first test month. Rows inside
+ * it are dropped so serially correlated neighbours of the test months cannot steer early stopping
+ * or calibration. 0 = the purge by deal / program alone.
+ */
+export const PURGE_EMBARGO_MONTHS = 3;
+
+export interface PurgeStats {
+  test_positive_deals: number;
+  test_positive_assets: number;
+  dropped_same_deal: number;
+  dropped_same_program_positive: number;
+  dropped_embargo: number;
+  kept: number;
+}
+
+/**
+ * Purge train / calibration rows that share an outcome with the held-out months (pure).
+ *
+ * A 12-month label window means a training row at 2024-03 can be positive because of a deal
+ * announced in 2025-02 — the same deal that makes that program's 2025 test rows positive. Before
+ * v7 such pairs (25 of 151 test positives in the v6 run) let the model and its early stopping see
+ * the test outcome. Removed here, before training:
+ *   - every non-test row whose label deal also labels a test row (same deal);
+ *   - every positive non-test row of a program that is positive in the test months (same program,
+ *     any deal: dose arms and twins share a program's label by propagation);
+ *   - every non-test row inside the embargo before TEST_FROM.
+ * Test rows are never touched, so models compared on purged rows are ranked on identical rows.
+ */
+export function purgeLabelOverlap(
+  rows: readonly LoadedSnapshot[],
+  opts: { embargoMonths?: number; testFrom?: string } = {},
+): { rows: LoadedSnapshot[]; stats: PurgeStats } {
+  const testFrom = opts.testFrom ?? TEST_FROM;
+  const embargo = opts.embargoMonths ?? PURGE_EMBARGO_MONTHS;
+  const embargoFrom = embargo > 0 ? addMonths(testFrom, -embargo) : testFrom;
+  const testDeals = new Set<string>();
+  const testAssets = new Set<string>();
+  for (const r of rows) {
+    if (r.as_of < testFrom || r.label !== 1) continue;
+    if (r.label_deal_id) testDeals.add(r.label_deal_id);
+    testAssets.add(r.asset_id);
+  }
+  const stats: PurgeStats = { test_positive_deals: testDeals.size, test_positive_assets: testAssets.size, dropped_same_deal: 0, dropped_same_program_positive: 0, dropped_embargo: 0, kept: 0 };
+  const out: LoadedSnapshot[] = [];
+  for (const r of rows) {
+    if (r.as_of >= testFrom) { out.push(r); continue; }
+    if (r.label_deal_id && testDeals.has(r.label_deal_id)) { stats.dropped_same_deal++; continue; }
+    if (r.label === 1 && testAssets.has(r.asset_id)) { stats.dropped_same_program_positive++; continue; }
+    if (r.as_of > embargoFrom) { stats.dropped_embargo++; continue; }
+    out.push(r);
+  }
+  stats.kept = out.length;
+  return { rows: out, stats };
 }
 
 /** Rows the feed protocol ranks: test months, programs the default feed shows. */
@@ -718,7 +784,7 @@ async function loadSnapshots(supabase: SupabaseClient, featureVersion: string): 
   for (let from = 0; ; from += ASSET_PAGE) {
     const { data, error } = await supabase
       .from('radar_score_snapshots')
-      .select('asset_id, as_of, features, label, sampling_rate')
+      .select('asset_id, as_of, features, label, sampling_rate, company_id, label_deal_id, label_deal_date')
       .eq('feature_version', featureVersion)
       .order('as_of').order('asset_id')
       .range(from, from + ASSET_PAGE - 1);
@@ -731,6 +797,9 @@ async function loadSnapshots(supabase: SupabaseClient, featureVersion: string): 
         features: (r.features ?? {}) as Record<string, number | null>,
         label: r.label === 1 ? 1 : 0,
         weight: r.label === 1 ? 1 : 1 / rate,
+        company_id: (r.company_id as string | null) ?? null,
+        label_deal_id: (r.label_deal_id as string | null) ?? null,
+        label_deal_date: (r.label_deal_date as string | null) ?? null,
       });
     }
     if ((data?.length ?? 0) < ASSET_PAGE) break;
@@ -914,21 +983,58 @@ async function runTrainPhase(
   const visibility = await markFeedVisibility(supabase, rows);
   const stamp = now.toISOString().replace(/[-:T]/g, '').slice(0, 12);
   const version = `${MODEL_VERSION_PREFIX}.${stamp}`;
-  const outcome = trainAndEvaluate(rows, version, now);
+  // v7: purge rows that share an outcome with the test months before anything is fitted.
+  const { rows: trainRows, stats: purge } = purgeLabelOverlap(rows);
+  const outcome = trainAndEvaluate(trainRows, version, now);
   outcome.notes.push(`feed visibility: ${visibility.hidden_assets} assets / ${visibility.hidden_rows} rows hidden by the default feed (trained on, not ranked)`);
+  outcome.notes.push(`purge: ${purge.dropped_same_deal} same-deal + ${purge.dropped_same_program_positive} same-program positive + ${purge.dropped_embargo} embargo (${PURGE_EMBARGO_MONTHS} months) train/calibration rows dropped; ${purge.test_positive_deals} test deals`);
 
-  // Gate: re-score the incumbent on the same rows by the same protocol.
+  // Gate. The stored incumbent was fitted on unpurged rows, so re-scoring it on the test months
+  // would compare against a model that saw part of them. A GAM incumbent's recipe (its feature
+  // set, current settings) is retrained on the identical purged rows instead; a v3/v4 logistic
+  // incumbent is re-scored as before. Both models are then compared on the same test rows with a
+  // company-cluster bootstrap, and activation needs the lower 95% bound of the AUC and top-decile
+  // lift gains above zero (bootstrapGate), on top of the point gate.
   let incumbent: (MonthlyFeedMetrics & { version: string }) | undefined;
   let gate = { activate: false, reasons: [] as string[] };
+  let bootstrap: BootstrapDiff | null = null;
+  const test = trainRows.filter(isFeedTestRow);
+  const testKey = (r: { asset_id: string; as_of: string }) => `${r.asset_id}|${r.as_of}`;
+  const candScore = new Map(outcome.testPredictions.map(p => [testKey(p), p.prediction] as const));
   try {
     const active = await loadActiveModel(supabase);
     if (active) {
-      incumbent = { ...evaluateModelOnRows(active, rows), version: active.version };
+      let baseScore: Map<string, number>;
+      const sameRecipe = isGamModel(active) && active.feature_names.length === outcome.params.feature_names.length
+        && active.feature_names.every((n, i) => n === outcome.params.feature_names[i]);
+      if (sameRecipe) {
+        // Same feature set and settings: the candidate IS the incumbent's recipe on purged rows.
+        incumbent = { ...outcome.monthly, version: `${active.version} (recipe retrained on purged rows = this candidate)` };
+        baseScore = candScore;
+      } else if (isGamModel(active)) {
+        const base = trainAndEvaluate(trainRows, `${active.version}.purged`, now, { featureNames: active.feature_names });
+        incumbent = { ...base.monthly, version: `${active.version} (recipe retrained on purged rows)` };
+        baseScore = new Map(base.testPredictions.map(p => [testKey(p), p.prediction] as const));
+      } else {
+        incumbent = { ...evaluateModelOnRows(active, trainRows), version: active.version };
+        const X = test.map(r => rowFor(r.features, active.feature_names, INCUMBENT_NEUTRALIZED));
+        const z = logitBatch(X, active);
+        baseScore = new Map(test.map((r, i) => [testKey(r), z[i]] as const));
+      }
       gate = gateDecision(outcome.monthly, incumbent);
+      bootstrap = bootstrapMonthlyDiff({
+        months: test.map(r => r.as_of), labels: test.map(r => r.label), weights: test.map(r => r.weight),
+        clusters: test.map(r => r.company_id ?? r.asset_id),
+        baseline: test.map(r => baseScore.get(testKey(r)) ?? 0), candidate: test.map(r => candScore.get(testKey(r)) ?? 0),
+      });
+      const bg = bootstrapGate(bootstrap);
+      gate.reasons.push(...bg.reasons);
+      if (!bg.pass) gate.activate = false;
     } else {
       gate = gateDecision(outcome.monthly, null);
     }
   } catch (e) {
+    gate.activate = false;
     errors.push(`incumbent comparison: ${errMsg(e)}`);
   }
   if (outcome.monthly.roc_auc < MIN_AUC_TO_ACTIVATE) {
@@ -1002,7 +1108,7 @@ async function runTrainPhase(
     base_rate: round6(outcome.monthly.base_rate),
     lift_at_100: Math.round(outcome.monthly.lift_at_100 * 1000) / 1000,
     eval_protocol: EVAL_PROTOCOL,
-    metrics: { monthly: outcome.monthly, feed_visibility: visibility, incumbent: incumbent ?? null, gate: gate.reasons, gate_passed: gatePassed, label_sources: state.label_sources ?? null, population: state.population ?? null },
+    metrics: { monthly: outcome.monthly, feed_visibility: visibility, incumbent: incumbent ?? null, gate: gate.reasons, gate_passed: gatePassed, bootstrap, bootstrap_gate_passed: bootstrapGate(bootstrap).pass, purge, label_sources: state.label_sources ?? null, population: state.population ?? null },
   };
   let bt = await supabase.from('radar_score_backtests').insert(backtestRow).select('id').single();
   if (bt.error && /base_rate|lift_at_100|eval_protocol|metrics/.test(bt.error.message)) {
@@ -1048,12 +1154,16 @@ export async function activateStoredModel(
   if (error) return { activated: false, errors: [`model read: ${error.message}`], gate_passed: null };
   if (!model) return { activated: false, errors: [`no stored model ${version}`], gate_passed: null };
   if (model.is_active) return { activated: true, errors: [], gate_passed: null };
-  const { data: bt, error: btErr } = await supabase.from('radar_score_backtests').select('metrics, eval_protocol')
+  const { data: bt, error: btErr } = await supabase.from('radar_score_backtests').select('metrics, eval_protocol, activated')
     .eq('model_version', version).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (btErr) return { activated: false, errors: [`backtest read: ${btErr.message}`], gate_passed: null };
-  const gatePassed = (bt?.metrics as { gate_passed?: boolean } | null)?.gate_passed === true && bt?.eval_protocol === EVAL_PROTOCOL;
-  if (!gatePassed && !opts.force) {
-    return { activated: false, errors: [`${version} has no passing ${EVAL_PROTOCOL} gate (pass force=1 to override)`], gate_passed: gatePassed };
+  const m = (bt?.metrics ?? null) as { gate_passed?: boolean; bootstrap_gate_passed?: boolean } | null;
+  // v7: a new activation needs the purged protocol AND a significant bootstrap gain.
+  const gatePassed = m?.gate_passed === true && m?.bootstrap_gate_passed === true && bt?.eval_protocol === EVAL_PROTOCOL;
+  // Rollback: a model that has been the active model before may always return.
+  const rollback = bt?.activated === true;
+  if (!gatePassed && !rollback && !opts.force) {
+    return { activated: false, errors: [`${version} has no passing ${EVAL_PROTOCOL} gate with a significant bootstrap gain (pass force=1 to override)`], gate_passed: gatePassed };
   }
   const activated = await activateModel(supabase, version, errors);
   return { activated, errors, gate_passed: gatePassed };

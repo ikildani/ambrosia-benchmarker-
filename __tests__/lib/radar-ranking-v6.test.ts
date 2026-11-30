@@ -18,8 +18,8 @@ function mulberry32(seed: number): () => number {
 }
 
 describe('v6 protocol: rank only what the default feed shows', () => {
-  test('protocol id moved to v2 and the model prefix to v6', () => {
-    expect(EVAL_PROTOCOL).toBe('feed_monthly_v2');
+  test('protocol id (v3 since the v7 purge) and the model prefix', () => {
+    expect(EVAL_PROTOCOL).toBe('feed_monthly_v3_purged');
     expect(MODEL_VERSION_PREFIX).toBe('v6');
     // The cron accepts the new prefix in activate_version.
     expect(/^v\d+\.\d{12}$/.test(`${MODEL_VERSION_PREFIX}.202611270000`)).toBe(true);

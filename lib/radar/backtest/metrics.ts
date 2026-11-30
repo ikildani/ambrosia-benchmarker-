@@ -353,7 +353,11 @@ function round4(x: number): number {
  * (comparator_or_background, marketed_other, duplicate_program, not_a_program: 22 % of test rows).
  * v2 ranks only what the feed shows; the metrics of v1 and v2 rows are not comparable.
  */
-export const EVAL_PROTOCOL = 'feed_monthly_v2';
+/**
+ * feed_monthly_v3_purged (v7): feed_monthly_v2 ranking, with train / calibration rows that share a
+ * deal or a positive program with the test months purged and a 3-month embargo (purgeLabelOverlap).
+ */
+export const EVAL_PROTOCOL = 'feed_monthly_v3_purged';
 
 export interface MonthlyFeedMetrics {
   months: number;
@@ -446,4 +450,197 @@ export function gateDecision(candidate: GateMetrics, incumbent: GateMetrics | nu
   };
   const results = [cmp('precision_at_100'), cmp('lift_top_decile'), cmp('roc_auc')];
   return { activate: results.every(Boolean), reasons };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// CLUSTER BOOTSTRAP OF A HELD-OUT DIFFERENCE (v7 gate)
+// ═══════════════════════════════════════════════════════════════════════
+
+export interface DiffInterval {
+  /** Point estimate on the full held-out set: candidate − baseline. */
+  diff: number;
+  lo: number;
+  hi: number;
+  /** Share of resamples where the candidate was not better (one-sided p-value proxy). */
+  p_not_better: number;
+}
+
+export interface BootstrapDiff {
+  resamples: number;
+  clusters: number;
+  confidence: number;
+  roc_auc: DiffInterval;
+  lift_top_decile: DiffInterval;
+  lift_at_100: DiffInterval;
+  precision_at_100: DiffInterval;
+}
+
+/** Number of resamples the activation gate requires. */
+export const BOOTSTRAP_RESAMPLES = 1000;
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function quantile(sorted: readonly number[], q: number): number {
+  if (sorted.length === 0) return 0;
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+/**
+ * Percentile cluster bootstrap of (candidate − baseline) on the feed protocol metrics. Clusters
+ * (companies) are drawn with replacement and every row of a drawn cluster enters the resample,
+ * so rows of one company (its months, its sibling programs) never count as independent evidence.
+ * Both models are scored on the identical resample each time (paired).
+ */
+export function bootstrapMonthlyDiff(args: {
+  months: readonly string[];
+  labels: readonly number[];
+  weights: readonly number[];
+  clusters: readonly string[];
+  baseline: readonly number[];
+  candidate: readonly number[];
+  resamples?: number;
+  confidence?: number;
+  seed?: number;
+}): BootstrapDiff {
+  const { months, labels, weights, clusters, baseline, candidate } = args;
+  const B = args.resamples ?? BOOTSTRAP_RESAMPLES;
+  const conf = args.confidence ?? 0.95;
+  const n = labels.length;
+  if ([months, weights, clusters, baseline, candidate].some(a => a.length !== n)) throw new Error('bootstrapMonthlyDiff: arrays differ in length');
+  const byCluster = new Map<string, number[]>();
+  clusters.forEach((c, i) => { const l = byCluster.get(c); if (l) l.push(i); else byCluster.set(c, [i]); });
+  const groups = Array.from(byCluster.values());
+  const keys = ['roc_auc', 'lift_top_decile', 'lift_at_100', 'precision_at_100'] as const;
+  // Sort each month once per model; a resample only changes row multiplicities, so every metric
+  // is a weighted walk over the fixed orders (weight × multiplicity). O(n) per resample instead of
+  // O(n log n) per metric: 1,000 paired resamples of ~23k rows take seconds, not minutes.
+  const a = prepareMonthlyOrders(months, baseline);
+  const b = prepareMonthlyOrders(months, candidate);
+  const ones = new Float64Array(n).fill(1);
+  const allA = weightedMonthlyMetrics(a, labels, weights, ones);
+  const allB = weightedMonthlyMetrics(b, labels, weights, ones);
+  const draws: Record<(typeof keys)[number], number[]> = { roc_auc: [], lift_top_decile: [], lift_at_100: [], precision_at_100: [] };
+  const rand = mulberry32(args.seed ?? 20261130);
+  const mult = new Float64Array(n);
+  for (let r = 0; r < B; r++) {
+    mult.fill(0);
+    for (let g = 0; g < groups.length; g++) {
+      for (const i of groups[Math.floor(rand() * groups.length)]) mult[i] += 1;
+    }
+    const ma = weightedMonthlyMetrics(a, labels, weights, mult);
+    const mb = weightedMonthlyMetrics(b, labels, weights, mult);
+    for (const k of keys) draws[k].push(mb[k] - ma[k]);
+  }
+  const alpha = (1 - conf) / 2;
+  const interval = (k: (typeof keys)[number]): DiffInterval => {
+    const d = [...draws[k]].sort((x, y) => x - y);
+    return { diff: allB[k] - allA[k], lo: quantile(d, alpha), hi: quantile(d, 1 - alpha), p_not_better: d.filter(v => v <= 0).length / Math.max(1, d.length) };
+  };
+  return {
+    resamples: B,
+    clusters: groups.length,
+    confidence: conf,
+    roc_auc: interval('roc_auc'),
+    lift_top_decile: interval('lift_top_decile'),
+    lift_at_100: interval('lift_at_100'),
+    precision_at_100: interval('precision_at_100'),
+  };
+}
+
+export interface MonthOrders { scores: readonly number[]; asc: number[][]; desc: number[][] }
+
+export function prepareMonthlyOrders(months: readonly string[], scores: readonly number[]): MonthOrders {
+  const byMonth = new Map<string, number[]>();
+  months.forEach((m, i) => { const l = byMonth.get(m); if (l) l.push(i); else byMonth.set(m, [i]); });
+  const asc: number[][] = [];
+  const desc: number[][] = [];
+  for (const idx of byMonth.values()) {
+    asc.push([...idx].sort((x, y) => scores[x] - scores[y] || x - y));
+    desc.push([...idx].sort((x, y) => scores[y] - scores[x] || x - y));
+  }
+  return { scores, asc, desc };
+}
+
+/**
+ * computeMonthlyMetrics' ranking columns with per-row multiplicities (the same definitions:
+ * per-month AUC with ties counting half, weighted precision@100 and top-decile precision with a
+ * fractional last row, months without positives skipped). With all multiplicities 1 it equals
+ * computeMonthlyMetrics (tested).
+ */
+export function weightedMonthlyMetrics(
+  o: MonthOrders,
+  labels: readonly number[],
+  weights: readonly number[],
+  mult: ArrayLike<number>,
+): { roc_auc: number; precision_at_100: number; lift_at_100: number; lift_top_decile: number } {
+  let months = 0;
+  let auc = 0; let p100 = 0; let base = 0; let lift = 0;
+  const s = o.scores;
+  for (let m = 0; m < o.asc.length; m++) {
+    const asc = o.asc[m];
+    let wPos = 0; let wNeg = 0;
+    for (const i of asc) { const wi = weights[i] * mult[i]; if (wi === 0) continue; if (labels[i] === 1) wPos += wi; else wNeg += wi; }
+    if (wPos === 0) continue;
+    months++;
+    const wt = wPos + wNeg;
+    // AUC
+    if (wNeg === 0) auc += 0.5;
+    else {
+      let negBelow = 0; let sum = 0; let k = 0;
+      while (k < asc.length) {
+        let j = k;
+        while (j + 1 < asc.length && s[asc[j + 1]] === s[asc[k]]) j++;
+        let posHere = 0; let negHere = 0;
+        for (let g = k; g <= j; g++) { const i = asc[g]; const wi = weights[i] * mult[i]; if (labels[i] === 1) posHere += wi; else negHere += wi; }
+        sum += posHere * (negBelow + 0.5 * negHere);
+        negBelow += negHere;
+        k = j + 1;
+      }
+      auc += sum / (wPos * wNeg);
+    }
+    const desc = o.desc[m];
+    const precAt = (kk: number) => {
+      let covered = 0; let tp = 0;
+      for (let r = 0; r < desc.length && covered < kk; r++) {
+        const i = desc[r];
+        const wi = Math.min(weights[i] * mult[i], kk - covered);
+        if (wi <= 0) continue;
+        covered += wi;
+        if (labels[i] === 1) tp += wi;
+      }
+      return covered > 0 ? tp / covered : 0;
+    };
+    const br = wPos / wt;
+    p100 += precAt(100);
+    base += br;
+    lift += precAt(Math.max(1, wt / 10)) / br;
+  }
+  const mean = (v: number) => (months ? v / months : 0);
+  const b = mean(base);
+  return { roc_auc: mean(auc), precision_at_100: mean(p100), lift_at_100: b > 0 ? mean(p100) / b : 0, lift_top_decile: mean(lift) };
+}
+
+/** v7 activation gate: the lower CI bound of the AUC and top-decile-lift gains must clear zero. */
+export function bootstrapGate(b: BootstrapDiff | null | undefined): { pass: boolean; reasons: string[] } {
+  if (!b) return { pass: false, reasons: ['no bootstrap of the held-out difference'] };
+  const reasons: string[] = [];
+  if (b.resamples < BOOTSTRAP_RESAMPLES) reasons.push(`only ${b.resamples} resamples (need ${BOOTSTRAP_RESAMPLES})`);
+  const f = (k: 'roc_auc' | 'lift_top_decile' | 'lift_at_100') => `${k} Δ ${b[k].diff.toFixed(4)} [${b[k].lo.toFixed(4)}, ${b[k].hi.toFixed(4)}]`;
+  const aucOk = b.roc_auc.lo > 0;
+  const liftOk = b.lift_top_decile.lo > 0;
+  reasons.push(`${f('roc_auc')} ${aucOk ? 'significant' : 'not significant'}`);
+  reasons.push(`${f('lift_top_decile')} ${liftOk ? 'significant' : 'not significant'}`);
+  reasons.push(`${f('lift_at_100')} (reported, not gated)`);
+  return { pass: aucOk && liftOk && b.resamples >= BOOTSTRAP_RESAMPLES, reasons };
 }
