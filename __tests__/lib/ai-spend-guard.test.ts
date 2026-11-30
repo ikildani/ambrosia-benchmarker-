@@ -1,7 +1,10 @@
 const rpc = jest.fn();
-jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc }) }));
+const ledgerRows = jest.fn();
+jest.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({ rpc, from: () => ({ select: () => ({ eq: () => ({ in: () => ledgerRows() }) }) }) }),
+}));
 
-import { __resetSpendGuardCache, backlogBlocked, backlogPlan, groupOf, guardedFetch, isNewDealSource, laneFor, overCap, spendCaps, usageCostUsd } from '@/lib/ai/spend-guard';
+import { __resetSpendGuardCache, backlogBlocked, backlogPlan, groupOf, guardedFetch, isNewDealSource, isVerifySource, laneFor, overCap, spendCaps, usageCostUsd } from '@/lib/ai/spend-guard';
 
 const lean = {} as unknown as NodeJS.ProcessEnv;
 const full = { AI_BUDGET_MODE: 'full' } as unknown as NodeJS.ProcessEnv;
@@ -24,11 +27,11 @@ describe('AI spend guard', () => {
   });
 
   it('has low lean caps, higher full caps, and honours env overrides', () => {
-    expect(spendCaps(lean)).toEqual({ background: 6, bulk: 2, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5, newDealReserve: 1 });
+    expect(spendCaps(lean)).toEqual({ background: 6, bulk: 2, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5, newDealReserve: 1, verifyCap: 2 });
     expect(spendCaps(full).background).toBe(150);
-    expect(spendCaps({ AI_DAILY_CAP_USD: '20', AI_BULK_SHARE: '0.25' } as unknown as NodeJS.ProcessEnv)).toEqual({ background: 20, bulk: 5, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5, newDealReserve: 1 });
+    expect(spendCaps({ AI_DAILY_CAP_USD: '20', AI_BULK_SHARE: '0.25' } as unknown as NodeJS.ProcessEnv)).toEqual({ background: 20, bulk: 5, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5, newDealReserve: 1, verifyCap: 2 });
     expect(spendCaps({ AI_CORE_RESERVE_USD: '3', AI_EXCHANGE_DAILY_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 3, exchange: 1 });
-    expect(spendCaps({ AI_DAILY_CAP_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 1, exchange: 1, newDealReserve: 1 });
+    expect(spendCaps({ AI_DAILY_CAP_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 1, exchange: 1, newDealReserve: 1, verifyCap: 1 });
   });
 
   it('stops bulk before core, and never lets background spend touch the interactive pool', () => {
@@ -82,6 +85,28 @@ describe('AI spend guard', () => {
     it('falls back to the lane caps when the per-source ledger cannot be read', () => {
       expect(overCap('core', lanes(3.9, 2), caps, { source: 'hkex', groups: null })).toBeNull();
       expect(overCap('core', lanes(3.9, 2), caps)).toBeNull();
+    });
+  });
+
+  describe('deal gate in the new-deal slice, verification capped (Nov 30 2026)', () => {
+    const caps = spendCaps({} as unknown as NodeJS.ProcessEnv);
+    const lanes = (core: number, bulk: number) => ({ interactive: 0, search: 0, core, bulk, backlog: 0 });
+
+    it('treats the deal gate as new-deal intake, since EDGAR realtime cannot extract without it', () => {
+      expect(isNewDealSource('deal-gate')).toBe(true);
+      expect(isVerifySource('primary-verify')).toBe(true);
+      expect(isVerifySource('flag-fixer:batch')).toBe(true);
+      expect(isVerifySource('deal-gate')).toBe(false);
+      const groups = { reserved: 2, exchange: 0.8, newDeals: 0, verify: 2 };
+      expect(overCap('core', lanes(3.5, 2), caps, { source: 'deal-gate', groups })).toBeNull();
+      expect(overCap('core', lanes(3.5, 2), caps, { source: 'cninfo', groups })).toMatch(/held for EDGAR realtime and newswires/);
+    });
+
+    it('stops verification at $2 a day (it spent $3.20-3.50 by 05:30 UTC on Nov 29-30)', () => {
+      expect(overCap('core', lanes(2, 2), caps, { source: 'primary-verify', groups: { reserved: 2, exchange: 0, newDeals: 0, verify: 2 } })).toMatch(/^verification \$2.00 of \$2.00$/);
+      expect(overCap('core', lanes(1.5, 2), caps, { source: 'flag-fixer', groups: { reserved: 1.5, exchange: 0, newDeals: 0, verify: 1.5 } })).toBeNull();
+      expect(overCap('core', lanes(2, 2), caps, { source: 'primary-verify', groups: { reserved: 2, exchange: 0 } })).toBeNull(); // split unknown: cap skipped
+      expect(spendCaps({ AI_VERIFY_DAILY_USD: '3' } as unknown as NodeJS.ProcessEnv).verifyCap).toBe(3);
     });
   });
 
@@ -140,6 +165,21 @@ describe('AI spend guard', () => {
     expect(res.status).toBe(429);
     expect(res.headers.get('x-should-retry')).toBe('false');
     expect(rpc).toHaveBeenLastCalledWith('ai_spend_record', expect.objectContaining({ p_blocked: 1, p_usd: 0 }));
+  });
+
+  it('blocks verification at its cap from the live ledger rows, and lets the deal gate through', async () => {
+    const totals = { data: [{ lane: 'core', usd: 2.6 }, { lane: 'bulk', usd: 1 }], error: null }; // $3.60: under every pool cap and hold, so only the verification cap can block
+    ledgerRows.mockResolvedValue({ data: [{ source: 'primary-verify', usd: 1.2 }, { source: 'flag-fixer', usd: 0.9 }, { source: 'cninfo', usd: 0.5 }], error: null });
+    rpc.mockImplementation((fn: string) => Promise.resolve(fn === 'ai_spend_today' ? totals : { data: null, error: null }));
+    const inner = jest.fn().mockResolvedValue(new Response('{"usage":{"input_tokens":10}}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    const body = { method: 'POST', body: '{"model":"claude-haiku-4-5"}' };
+    const blocked = await guardedFetch('primary-verify', inner)('https://api.anthropic.com/v1/messages', body);
+    expect(blocked.status).toBe(429);
+    expect(inner).not.toHaveBeenCalled();
+    const ok = await guardedFetch('deal-gate', inner)('https://api.anthropic.com/v1/messages', body);
+    expect(ok.status).toBe(200);
+    rpc.mockReset();
+    ledgerRows.mockReset();
   });
 
   it('fails open when the ledger cannot be read', async () => {
