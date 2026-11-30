@@ -6,6 +6,11 @@
  * + total deal value, writes the full report to
  * `__tests__/backtest/baseline-errors.json`, and prints a summary table.
  *
+ * Scope: this measures the rNPV asset-value engine on a hand-curated corpus that its calibration rounds were tuned
+ * on (largely in sample). It does NOT measure the calculator's headline upfront / total, which come from the
+ * deal-term benchmark model; that is scored out of sample by scripts/valuation-benchmark.ts
+ * (docs/deal-term-benchmark.md).
+ *
  * Usage:
  *   npx tsx scripts/run-deal-backtest.ts
  *

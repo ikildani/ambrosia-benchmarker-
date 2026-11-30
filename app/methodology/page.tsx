@@ -1,4 +1,7 @@
 import Link from 'next/link';
+import accuracyJson from '@/data/deal-term-accuracy.json';
+import type { AccuracySummary as DealTermAccuracy } from '@/lib/valuation/benchmark';
+
 import AmbrosiaLogo from '@/components/AmbrosiaLogo';
 import { DEAL_STATS } from '@/lib/config/constants';
 import { getLiveDealStats } from '@/lib/deal-stats';
@@ -13,6 +16,9 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { getAccuracySummary } from '@/lib/outcomes/statements';
 import type { AccuracySummary } from '@/lib/outcomes/statements';
 import { ResolvedOutcomesSection } from '@/components/methodology/ResolvedOutcomesSection';
+
+/** Out-of-sample deal-term benchmark headline numbers (scripts/valuation-benchmark.ts --write). */
+const oos = accuracyJson as unknown as DealTermAccuracy;
 
 // Server component: every number below is read from the engine or its data
 // files at render time, so this page cannot drift from the code.
@@ -301,14 +307,19 @@ export default async function MethodologyPage() {
               <h2 className="text-2xl font-bold text-slate-900 dark:text-white !mt-0 !mb-0">Measured Accuracy</h2>
             </div>
             <p className="text-slate-600 dark:text-slate-300">
-              Two measurements, kept separate because they answer different questions. The backtest asks how the current engine would have priced deals that already closed. The resolved-outcomes ledger asks how the ranges we actually issued compared with what was later signed.
+              Three measurements, kept separate because they answer different questions. The deal-term benchmark asks how well the calculator&apos;s upfront and total deal value predict deals it never saw. The rNPV backtest asks how the asset-value engine compares with disclosed upfronts. The resolved-outcomes ledger asks how the ranges we actually issued compared with what was later signed.
             </p>
 
-            <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200">Backtest (historical, verified cohort)</h3>
+            <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200">Deal-term benchmark (out of sample)</h3>
+            <p className="text-slate-600 dark:text-slate-300">
+              The calculator&apos;s headline upfront and total come from a partial-pooling model of log upfront and log total deal value across stage, therapeutic area, modality, deal type, territory, likely licensee and licensor origin, fitted on primary-sourced deals. Fitted only on deals announced before {oos.timeSplit.cut.slice(0, 4)} and scored on the {oos.timeSplit.upfront.model.n} later deals, its typical upfront miss was {oos.timeSplit.upfront.model.typicalMissX.toFixed(1)}× with the likely licensee given ({oos.timeSplit.upfront.modelCalculatorInputs.typicalMissX.toFixed(1)}× without), against {oos.timeSplit.upfront.stageDealTypeMedian.typicalMissX.toFixed(1)}× for a stage × deal-type median and {oos.timeSplit.upfront.shippedCalculator.typicalMissX.toFixed(1)}× for the previous multiplier engine; {Math.round((oos.timeSplit.upfront.model.coverage ?? 0) * 100)}% of upfronts and {Math.round((oos.timeSplit.total.model.coverage ?? 0) * 100)}% of total values fell inside its 10th–90th percentile range. Full tables on the <Link href="/accuracy" className="underline">accuracy page</Link>.
+            </p>
+
+            <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200">rNPV asset-value engine backtest (curated corpus)</h3>
             {accuracy ? (
               <>
                 <p className="text-slate-600 dark:text-slate-300">
-                  The engine is re-run against verifier-confirmed deals with disclosed upfronts, using only the information available at signing. Core scope is Phase 2/3 licensing ({accuracy.coreScope.n.toLocaleString()} deals); hit rates are recency-weighted with the same {accuracy.recencyHalfLifeYears}-year half-life as the benchmarks. Last run {backtestRunAt}.
+                  The rNPV engine values the asset; it is not the calculator&apos;s deal-term estimate. It is re-run against a hand-curated corpus of deals with disclosed upfronts. Core scope is Phase 2/3 licensing ({accuracy.coreScope.n.toLocaleString()} deals); hit rates are recency-weighted with the same {accuracy.recencyHalfLifeYears}-year half-life as the benchmarks. Its calibration was tuned on this same corpus, so these figures are largely in sample. Last run {backtestRunAt}.
                 </p>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 not-prose mt-4">
                   {[
@@ -316,7 +327,7 @@ export default async function MethodologyPage() {
                     { label: 'Core, within ±50%', value: pctLabel(accuracy.coreScope.hit50), sub: `Phase 2/3 licensing · n=${accuracy.coreScope.n}` },
                     { label: 'Median signed error', value: signedPctLabel(accuracy.coreScope.medianSignedErrorPct), sub: 'Negative = engine undershoots' },
                     accuracy.holdout
-                      ? { label: 'Held-out test, within ±50%', value: pctLabel(accuracy.holdout.test.hit50), sub: `20% never seen in tuning · n=${accuracy.holdout.test.n}` }
+                      ? { label: 'Hash holdout, within ±50%', value: pctLabel(accuracy.holdout.test.hit50), sub: `20% of the same corpus · n=${accuracy.holdout.test.n}` }
                       : { label: 'Full scope', value: accuracy.fullScope.n.toLocaleString(), sub: 'All segments, deals' },
                   ].map(s => (
                     <div key={s.label} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-4">

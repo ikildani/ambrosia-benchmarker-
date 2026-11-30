@@ -5,9 +5,15 @@ import { HitRateCards } from '@/components/accuracy/HitRateCards';
 import { SliceTable } from '@/components/accuracy/SliceTable';
 import { CalibrationTimeline } from '@/components/accuracy/CalibrationTimeline';
 import { InstitutionalNav } from '@/components/institutional/InstitutionalNav';
-import { LiveBacktest, formatRunDate, typicalMiss } from '@/components/accuracy/LiveBacktest';
+import { LiveBacktest, formatRunDate } from '@/components/accuracy/LiveBacktest';
 import type { BacktestSummary } from '@/lib/backtest/terms-backtest-core';
 import liveBacktestJson from '@/data/backtest/terms-backtest-baseline.json';
+import accuracyJson from '@/data/deal-term-accuracy.json';
+import { DealTermBenchmark } from '@/components/accuracy/DealTermBenchmark';
+import type { AccuracySummary } from '@/lib/valuation/benchmark';
+
+/** Out-of-sample deal-term benchmark (scripts/valuation-benchmark.ts --write). */
+const oos = accuracyJson as unknown as AccuracySummary;
 
 /** Live-deal backtest summary (scripts/terms-backtest.ts; refreshed monthly by backtest-monthly.yml). */
 const live = liveBacktestJson as unknown as BacktestSummary;
@@ -18,11 +24,13 @@ const BASE_URL = 'https://solidus.ambrosiaventures.co';
  * Metadata reads the live-deal backtest so the description never drifts from the numbers rendered on the page.
  */
 export function generateMetadata(): Metadata {
-  const n = live.overall.n.toLocaleString();
-  const within = Math.round(live.overall.within2x * 100);
+  const m = oos.timeSplit.upfront.model;
+  const n = m.n.toLocaleString();
+  const within = Math.round(m.within2x * 100);
+  const inside = Math.round((m.coverage ?? 0) * 100);
   const description =
-    `How accurate is the Solidus deal-terms calculator? Backtest on ${n} verified, primary-sourced licensing deals: ${within}% priced within 2x of the upfront actually paid, with the breakdown by stage and territory and the method in full.`;
-  const short = `${within}% of ${n} real licensing deals priced within 2x of the upfront paid, published in full.`;
+    `How accurate is the Solidus deal-terms calculator? Out of sample on ${n} primary-sourced deals it never saw: ${within}% of upfronts priced within 2x of the amount paid and ${inside}% inside its 10th-90th percentile range, against naive comparable-deal medians, with the method in full.`;
+  const short = `Out of sample on ${n} real deals: ${within}% of upfronts within 2x, ${inside}% inside the range. Published in full.`;
   return {
     title: 'Benchmark Accuracy | Solidus',
     description,
@@ -41,7 +49,7 @@ export function generateMetadata(): Metadata {
       siteName: 'Solidus',
       images: [
         {
-          url: `/api/og?title=Benchmark%20Accuracy&subtitle=${encodeURIComponent(`Backtest on ${n} verified licensing deals`)}`,
+          url: `/api/og?title=Benchmark%20Accuracy&subtitle=${encodeURIComponent(`Out-of-sample test on ${n} verified deals`)}`,
           width: 1200,
           height: 630,
           alt: 'Solidus accuracy dashboard',
@@ -109,18 +117,19 @@ function RawCounts({ bucket }: { bucket: BucketSummary }) {
 
 export default function AccuracyDashboard() {
   const data = loadAccuracyData();
-  const o = live.overall;
+  const m = oos.timeSplit.upfront.model;
+  const mc = oos.timeSplit.upfront.modelCalculatorInputs;
 
   const datasetLd = {
     '@context': 'https://schema.org',
     '@type': 'Dataset',
     name: 'Solidus deal-terms calculator backtest',
-    description: `Calculator upfront vs upfront actually paid on ${o.n} verified, primary-sourced biopharma licensing deals announced ${live.window.from} to ${live.window.to}.`,
+    description: `Deal-term model fitted on deals announced before ${oos.timeSplit.cut} and scored on ${m.n} primary-sourced biopharma deals announced from ${oos.timeSplit.cut}: upfront and total deal value vs the amounts actually paid.`,
     url: `${BASE_URL}/accuracy`,
-    dateModified: live.generatedAt,
-    temporalCoverage: `${live.window.from}/${live.window.to}`,
+    dateModified: oos.fixtureSnapshotAt,
+    temporalCoverage: `${oos.timeSplit.cut}/${oos.fixtureSnapshotAt.slice(0, 10)}`,
     creator: { '@type': 'Organization', name: 'Ambrosia Ventures', url: 'https://ambrosiaventures.co' },
-    variableMeasured: ['Share of deals within 2x of the upfront paid', 'Typical miss (median absolute log error)'],
+    variableMeasured: ['Share of deals within 2x of the upfront paid', 'Typical miss (median absolute log error)', 'Share of deals inside the 10th-90th percentile range'],
   };
 
   return (
@@ -135,26 +144,29 @@ export default function AccuracyDashboard() {
           </h1>
           <p className="mt-4 max-w-3xl text-lg text-slate-400">
             Solidus is a directional tool for BD professionals: it shows where a deal sits among real comparable
-            transactions, not a prediction of one dollar amount. This page shows how close the calculator gets on{' '}
-            <span className="text-slate-200">{o.n} real licensing deals</span>: today it prices{' '}
-            <span className="text-slate-200">{Math.round(o.within2x * 100)}%</span> of them within 2&times; of the
-            upfront actually paid, with a typical miss of {typicalMiss(o).toFixed(1)}&times;.
+            transactions, not a prediction of one dollar amount. On{' '}
+            <span className="text-slate-200">{m.n} real deals signed after the data it learned from</span>, the
+            calculator priced <span className="text-slate-200">{Math.round(m.within2x * 100)}%</span> of upfronts
+            within 2&times; of the amount paid when the likely licensee is given ({Math.round(mc.within2x * 100)}% when it
+            is not), with a typical miss of {m.typicalMissX.toFixed(1)}&times;, and{' '}
+            <span className="text-slate-200">{Math.round((m.coverage ?? 0) * 100)}%</span> of upfronts landed inside the
+            10th&ndash;90th percentile range it shows.
           </p>
           <div className="mt-6 inline-flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-slate-200">
             <span>
-              Backtest run{' '}
-              <span className="font-mono text-amber-200">{formatRunDate(live.generatedAt)}</span>
+              Deal snapshot{' '}
+              <span className="font-mono text-amber-200">{formatRunDate(oos.fixtureSnapshotAt)}</span>
             </span>
             <span className="text-slate-500">·</span>
             <span>
-              Deal snapshot{' '}
-              <span className="font-mono text-amber-200">{formatRunDate(live.fixtureSnapshotAt)}</span>
+              Test deals announced from{' '}
+              <span className="font-mono text-amber-200">{formatRunDate(oos.timeSplit.cut)}</span>
             </span>
             <span className="text-slate-500">·</span>
             <span>Refreshed monthly, each refresh reviewed</span>
           </div>
           <div className="mt-6 flex flex-wrap gap-3">
-            <a href="#live-backtest" className="rounded-full bg-teal-500/15 px-5 py-2 text-sm font-medium text-teal-200 ring-1 ring-teal-500/40 hover:bg-teal-500/25">
+            <a href="#out-of-sample" className="rounded-full bg-teal-500/15 px-5 py-2 text-sm font-medium text-teal-200 ring-1 ring-teal-500/40 hover:bg-teal-500/25">
               See the results
             </a>
             <a href="#method" className="rounded-full px-5 py-2 text-sm font-medium text-slate-300 ring-1 ring-slate-700 hover:bg-slate-800/60">
@@ -163,6 +175,8 @@ export default function AccuracyDashboard() {
           </div>
         </div>
       </section>
+
+      <DealTermBenchmark summary={oos} />
 
       <LiveBacktest summary={live} />
 
@@ -188,7 +202,7 @@ function ArchivedStaticBacktest({ data }: { data: NonNullable<ReturnType<typeof 
           Archive
         </span>
         <span className="text-base text-slate-300">
-          Earlier static-corpus backtest (run {formatDate(data.runAt)}), superseded
+          Earlier static-corpus backtest of the rNPV asset-value engine (run {formatDate(data.runAt)}), superseded
         </span>
       </summary>
       <div className="mx-auto max-w-6xl px-6 pb-4">
