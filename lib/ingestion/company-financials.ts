@@ -646,6 +646,19 @@ export async function secGetText(url: string, timeoutMs = 20_000): Promise<strin
   return res.text();
 }
 
+/** Binary SEC fetch under the same throttle (Form D data set zips). Null on 404 (quarter not yet published). */
+export async function secGetBytes(url: string, timeoutMs = 60_000): Promise<Uint8Array | null> {
+  await throttle();
+  const res = await fetchWithTimeout(url, {
+    headers: { 'User-Agent': secUserAgent(), Accept: 'application/zip, application/octet-stream, */*' },
+    timeoutMs,
+    retries: 1,
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`SEC ${res.status} for ${url}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 export async function fetchCompanyTickers(): Promise<SecTickerEntry[]> {
   const data = await secGetJson<Record<string, SecTickerEntry> | SecTickerEntry[]>(SEC_COMPANY_TICKERS_URL, 30_000);
   if (!data) return [];

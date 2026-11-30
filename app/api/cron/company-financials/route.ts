@@ -22,10 +22,13 @@
  *   nih_grants          (198) NIH RePORTER SBIR/STTR awards -> company_grants (lib/ingestion/nih-grants.ts).
  *   enrich              (198) deal_signals, then listings when a week old, else EDGAR index (06:00)
  *                       or NIH grants (18:00).
+ *   form_d_datasets     (201) SEC Form D quarterly data sets -> Form D financings for feed companies
+ *                       the full-text search missed (lib/ingestion/form-d-datasets.ts). Backfills
+ *                       2014q1 onward, 8 quarters per run; then the latest 2 quarters.
  *
  * Without ?mode the run picks by UTC hour, so one cron entry serves all sources (vercel.json is
  * at the 100-cron cap): 00/12 run financials, 06/18 run enrich (198), 2/8/14/20 run hkex,
- * 4/10/16/22 run form_d. Schedule: `20 star-slash-2 * * *`.
+ * 4/16/22 run form_d, 10 runs form_d_datasets. Schedule: `20 star-slash-2 * * *`.
  *
  * Query params: ?mode=  ?limit=  ?resolve_ciks=true (financials)  ?dry_run=1 (fetch and
  * classify, no DB writes; hkex and form_d modes).
@@ -43,6 +46,7 @@ import { runNihGrants } from '@/lib/ingestion/nih-grants';
 import { readSyncCursor, writeSyncCursor } from '@/lib/radar/sync-cursor';
 import { hkexMatchDue, readHkexCursorState, runHkexAnnouncements, runHkexListingMatch } from '@/lib/ingestion/hkex-signals';
 import { runFormD } from '@/lib/ingestion/form-d';
+import { runFormDDatasets } from '@/lib/ingestion/form-d-datasets';
 import { logRadarRun, deriveRunStatus } from '@/lib/radar/run-log';
 import verifiedHkexIssuers from '@/scripts/data/hkex-biotech-map-20261103.json';
 
@@ -85,8 +89,9 @@ export async function GET(request: NextRequest) {
 
   try {
     if (mode === 'financials') return await financials(supabase, limit, params.get('resolve_ciks') === 'true', startedAt);
+    if (mode === 'form_d_datasets') return await formDDatasets(supabase, dryRun, startedAt);
     if (V2_MODES.has(mode)) return await signalsV2(supabase, mode as V2Mode, { limit, dryRun, startedAt, sources: params.get('sources') });
-    return await companySignals(supabase, mode as Exclude<CompanySignalsMode, 'financials' | V2Mode>, limit, dryRun, startedAt);
+    return await companySignals(supabase, mode as Exclude<CompanySignalsMode, 'financials' | 'form_d_datasets' | V2Mode>, limit, dryRun, startedAt);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[company-financials:${mode}] Fatal error: ${message}`);
@@ -189,6 +194,22 @@ async function signalsV2(
   return NextResponse.json(out);
 }
 
+async function formDDatasets(supabase: ReturnType<typeof createServiceClient>, dryRun: boolean, startedAt: number) {
+  const r = await runFormDDatasets(supabase, { dryRun, timeBudgetMs: TIME_BUDGET_MS });
+  const runType = dryRun ? 'manual' : 'scheduled';
+  const logged = await logRadarRun(supabase, {
+    source: 'company_signals', startedAt, runType,
+    status: deriveRunStatus({ errors: r.errors.length, timedOut: r.timedOut, processed: r.filings, produced: dryRun ? r.events : r.written }),
+    fetched: r.filings, processed: r.subjects, inserted: r.written, updated: r.newCompanies, errors: r.errors,
+    parameters: {
+      stage: 'company_signals:form_d_datasets', dry_run: dryRun, quarters: r.quarters, missing_quarters: r.missingQuarters,
+      matched: r.matched, new_companies: r.newCompanies, events: r.events, ambiguous: r.ambiguous, country_rejected: r.countryRejected,
+      cik_taken: r.cikTaken, next_cursor: r.nextCursor, timed_out: r.timedOut, sec_user_agent_set: Boolean(process.env.SEC_USER_AGENT),
+    },
+  });
+  return NextResponse.json({ success: true, mode: 'form_d_datasets', dry_run: dryRun, ...r, errors: r.errors.slice(0, 10), logged });
+}
+
 async function financials(supabase: ReturnType<typeof createServiceClient>, limit: number | undefined, resolveCiks: boolean, startedAt: number) {
   const result = await runCompanyFinancials(supabase, { limit, resolveCiks, timeBudgetMs: TIME_BUDGET_MS });
   const status = deriveRunStatus({
@@ -239,7 +260,7 @@ async function financials(supabase: ReturnType<typeof createServiceClient>, limi
 
 async function companySignals(
   supabase: ReturnType<typeof createServiceClient>,
-  requested: Exclude<CompanySignalsMode, 'financials' | V2Mode>,
+  requested: Exclude<CompanySignalsMode, 'financials' | 'form_d_datasets' | V2Mode>,
   limit: number | undefined,
   dryRun: boolean,
   startedAt: number,
@@ -255,7 +276,7 @@ async function companySignals(
     return NextResponse.json({ success: false, mode: requested, skipped: 'migration 189 not applied', error: schema.error, logged });
   }
 
-  let mode: Exclude<CompanySignalsMode, 'financials' | 'hkex' | V2Mode> = requested === 'hkex'
+  let mode: Exclude<CompanySignalsMode, 'financials' | 'form_d_datasets' | 'hkex' | V2Mode> = requested === 'hkex'
     ? (hkexMatchDue((await readHkexCursorState(supabase)).lastMatchAt) ? 'hkex_match' : 'hkex_announcements')
     : requested;
 

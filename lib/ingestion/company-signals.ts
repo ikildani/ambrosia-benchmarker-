@@ -75,20 +75,24 @@ export async function companySignalsSchemaReady(supabase: SupabaseClient): Promi
 export type CompanySignalsMode =
   | 'financials' | 'hkex' | 'hkex_match' | 'hkex_announcements' | 'form_d'
   // 198: company signals v2
-  | 'enrich' | 'deal_signals' | 'listings' | 'edgar_index' | 'nih_grants';
+  | 'enrich' | 'deal_signals' | 'listings' | 'edgar_index' | 'nih_grants'
+  // 201: SEC Form D quarterly data sets
+  | 'form_d_datasets';
 export const COMPANY_SIGNAL_MODES: readonly CompanySignalsMode[] = [
   'financials', 'hkex', 'hkex_match', 'hkex_announcements', 'form_d',
-  'enrich', 'deal_signals', 'listings', 'edgar_index', 'nih_grants',
+  'enrich', 'deal_signals', 'listings', 'edgar_index', 'nih_grants', 'form_d_datasets',
 ];
 
 /**
  * Mode of an unparameterized /api/cron/company-financials run (every 2 h at :20) by UTC hour:
  * financials at 00 and 12, the v2 enrichment pass (deal signals + one of listings / EDGAR filer
- * index / NIH grants, migration 198) at 06 and 18, HKEX and Form D in the hours between.
+ * index / NIH grants, migration 198) at 06 and 18, HKEX and Form D in the hours between. The
+ * 10:00 Form D slot reads the SEC Form D quarterly data sets (migration 201) instead of searching.
  */
 export function modeForHour(hour: number): CompanySignalsMode {
   const h = ((Math.trunc(hour) % 24) + 24) % 24;
   if (h % 6 === 2) return 'hkex';
+  if (h === 10) return 'form_d_datasets';
   if (h % 6 === 4) return 'form_d';
   if (h === 6 || h === 18) return 'enrich';
   return 'financials';
