@@ -393,7 +393,8 @@ describe('company-signals helpers', () => {
     expect([0, 12].map(modeForHour)).toEqual(['financials', 'financials']);
     expect([6, 18].map(modeForHour)).toEqual(['enrich', 'enrich']);
     expect([2, 8, 14, 20].map(modeForHour)).toEqual(['hkex', 'hkex', 'hkex', 'hkex']);
-    expect([4, 10, 16, 22].map(modeForHour)).toEqual(['form_d', 'form_d', 'form_d', 'form_d']);
+    expect([4, 16, 22].map(modeForHour)).toEqual(['form_d', 'form_d', 'form_d']);
+    expect(modeForHour(10)).toBe('form_d_datasets');
     expect(modeForHour(3)).toBe('financials');
   });
 });
