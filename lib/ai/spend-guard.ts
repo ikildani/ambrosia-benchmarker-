@@ -29,6 +29,13 @@
  *                money: total background spend still never exceeds AI_DAILY_CAP_USD.
  *   exchanges    HKEX (daily + backfill), ASX, DART, CNINFO, TDnet, MFN: capped together at
  *                AI_EXCHANGE_DAILY_USD.
+ *   new deals    EDGAR realtime and newswire press releases only (Nov 30 2026). Verification
+ *                shared the reserved slice and spent it before US filings landed (~$3.50 of
+ *                primary-verify + flag-fixer by 05:30 UTC), so every afternoon 8-K hit the
+ *                background cap and no current US deal was extracted for a week. Until these
+ *                two have spent AI_NEW_DEAL_RESERVE_USD today, every other background source,
+ *                verification included, stops that much short of the cap. Same floor-not-extra
+ *                rule as the reserved slice.
  *
  * Caps (USD per UTC day): AI_DAILY_CAP_USD (core + bulk), AI_BULK_SHARE (share of it
  * bulk may use), AI_CORE_RESERVE_USD, AI_EXCHANGE_DAILY_USD, AI_INTERACTIVE_DAILY_CAP_USD,
@@ -64,6 +71,8 @@ const INTERACTIVE_SOURCES = new Set([
 export const EXCHANGE_SOURCES: ReadonlySet<string> = new Set(['hkex', 'hkex-backfill', 'asx', 'dart', 'cninfo', 'tdnet', 'mfn']);
 /** Highest-yield new-deal sources and verification: they get the reserved slice of the background pool. */
 export const RESERVED_SOURCES: ReadonlySet<string> = new Set(['edgar-realtime', 'press-releases', 'deal-gate', 'deal-verifier', 'primary-verify', 'flag-fixer']);
+/** Current-deal extractors: a held slice of their own that verification cannot spend (subset of RESERVED_SOURCES). */
+export const NEW_DEAL_SOURCES: ReadonlySet<string> = new Set(['edgar-realtime', 'press-releases']);
 const CORE_SOURCES = new Set([
   'sec-edgar', 'deal-gate', 'press-releases', 'perplexity-deals', 'deal-verifier', 'ftc-premerger',
   'deal-status', 'flag-fixer', 'qa-health-check',
@@ -112,12 +121,16 @@ export interface SpendCaps {
   coreReserve: number;
   /** Cap on EXCHANGE_SOURCES together. */
   exchange: number;
+  /** Part of `background` held for NEW_DEAL_SOURCES until they have spent it. */
+  newDealReserve?: number;
 }
 
 /** Today's spend by group, read from the per-source ledger rows. */
 export interface GroupTotals {
   reserved: number;
   exchange: number;
+  /** NEW_DEAL_SOURCES spend (also counted in `reserved`). Absent = unknown: the new-deal hold is skipped. */
+  newDeals?: number;
 }
 
 export function spendCaps(env: NodeJS.ProcessEnv = process.env): SpendCaps {
@@ -136,6 +149,8 @@ export function spendCaps(env: NodeJS.ProcessEnv = process.env): SpendCaps {
     // Lean $6: $2 held for EDGAR, newswires and verification; exchanges at most $1.50; bulk at most $2.
     coreReserve: Math.min(background, num(env.AI_CORE_RESERVE_USD, lean ? 2 : 30)),
     exchange: Math.min(background, num(env.AI_EXCHANGE_DAILY_USD, lean ? 1.5 : 50)),
+    // Lean: $1 of the $2 reserve can only go to EDGAR realtime and newswires (they cost $0.05-0.50 a day).
+    newDealReserve: Math.min(background, num(env.AI_NEW_DEAL_RESERVE_USD, lean ? 1 : 15)),
   };
 }
 
@@ -212,11 +227,22 @@ export function overCap(lane: SpendLane, t: LaneTotals, caps: SpendCaps, ctx?: {
       return `background $${background.toFixed(2)} of $${caps.background.toFixed(2)} ($${held.toFixed(2)} held for EDGAR, newswires and verification)`;
     }
   }
+  if (ctx && groups && groups.newDeals !== undefined && !NEW_DEAL_SOURCES.has(ctx.source)) {
+    const held = Math.max(0, (caps.newDealReserve ?? 0) - groups.newDeals);
+    if (held > 0 && background >= caps.background - held) {
+      return `background $${background.toFixed(2)} of $${caps.background.toFixed(2)} ($${held.toFixed(2)} held for EDGAR realtime and newswires)`;
+    }
+  }
   if (lane === 'bulk' && t.bulk >= caps.bulk) return `bulk $${t.bulk.toFixed(2)} of $${caps.bulk.toFixed(2)}`;
   if (ctx && groups && EXCHANGE_SOURCES.has(ctx.source) && groups.exchange >= (caps.exchange ?? Infinity)) {
     return `exchanges $${groups.exchange.toFixed(2)} of $${caps.exchange.toFixed(2)}`;
   }
   return null;
+}
+
+/** True for EDGAR realtime / newswire ledger labels (batch submits included). */
+export function isNewDealSource(source: string): boolean {
+  return NEW_DEAL_SOURCES.has(source.replace(/:batch$/, ''));
 }
 
 /** Group of a ledger source label (batch submits are booked as '<source>:batch'). */
@@ -243,8 +269,8 @@ function ledger(): SupabaseClient {
 }
 let cached: { at: number; day: string; totals: LaneTotals } | null = null;
 let localSince: LaneTotals = { interactive: 0, search: 0, core: 0, bulk: 0, backlog: 0 };
-let groupCache: { at: number; day: string; groups: GroupTotals } | null = null;
-let groupLocal: GroupTotals = { reserved: 0, exchange: 0 };
+let groupCache: { at: number; day: string; groups: Required<GroupTotals> } | null = null;
+let groupLocal: Required<GroupTotals> = { reserved: 0, exchange: 0, newDeals: 0 };
 
 const utcDay = () => new Date().toISOString().slice(0, 10);
 
@@ -274,19 +300,24 @@ async function todayGroups(): Promise<GroupTotals | null> {
     try {
       const { data, error } = await ledger().from('ai_spend_daily').select('source, usd').eq('day', day).in('lane', ['core', 'bulk']);
       if (error) throw new Error(error.message);
-      const groups: GroupTotals = { reserved: 0, exchange: 0 };
+      const groups: Required<GroupTotals> = { reserved: 0, exchange: 0, newDeals: 0 };
       for (const r of (data ?? []) as { source: string; usd: number | string }[]) {
         const g = groupOf(r.source);
         if (g) groups[g] += Number(r.usd) || 0;
+        if (isNewDealSource(r.source)) groups.newDeals += Number(r.usd) || 0;
       }
       groupCache = { at: Date.now(), day, groups };
-      groupLocal = { reserved: 0, exchange: 0 };
+      groupLocal = { reserved: 0, exchange: 0, newDeals: 0 };
     } catch (err) {
       console.warn('[spend-guard] group ledger read failed, lane caps only:', err instanceof Error ? err.message : String(err));
       return null;
     }
   }
-  return { reserved: groupCache.groups.reserved + groupLocal.reserved, exchange: groupCache.groups.exchange + groupLocal.exchange };
+  return {
+    reserved: groupCache.groups.reserved + groupLocal.reserved,
+    exchange: groupCache.groups.exchange + groupLocal.exchange,
+    newDeals: groupCache.groups.newDeals + groupLocal.newDeals,
+  };
 }
 
 let backlogCache: { at: number; bySource: Record<string, number> } | null = null;
@@ -331,6 +362,7 @@ async function record(lane: SpendLane, source: string, model: string, row: { cal
   localSince[lane] += row.usd;
   const group = lane === 'core' || lane === 'bulk' ? groupOf(source) : null;
   if (group) groupLocal[group] += row.usd;
+  if (group && isNewDealSource(source)) groupLocal.newDeals += row.usd;
   if (lane === 'backlog') backlogLocal[source.replace(/:batch$/, '')] = (backlogLocal[source.replace(/:batch$/, '')] ?? 0) + row.usd;
   try {
     const { error } = await ledger().rpc('ai_spend_record', {
@@ -449,7 +481,7 @@ export function withSpendGuard<T extends object>(source: string, opts?: T): T & 
 export function __resetSpendGuardCache() {
   cached = null;
   groupCache = null;
-  groupLocal = { reserved: 0, exchange: 0 };
+  groupLocal = { reserved: 0, exchange: 0, newDeals: 0 };
   backlogCache = null;
   backlogLocal = {};
   localSince = { interactive: 0, search: 0, core: 0, bulk: 0, backlog: 0 };
