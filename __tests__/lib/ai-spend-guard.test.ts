@@ -24,15 +24,15 @@ describe('AI spend guard', () => {
   });
 
   it('has low lean caps, higher full caps, and honours env overrides', () => {
-    expect(spendCaps(lean)).toEqual({ background: 6, bulk: 2, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5 });
+    expect(spendCaps(lean)).toEqual({ background: 6, bulk: 2, interactive: 5, search: 1, coreReserve: 1.5, exchange: 1.5, verify: 2 });
     expect(spendCaps(full).background).toBe(150);
-    expect(spendCaps({ AI_DAILY_CAP_USD: '20', AI_BULK_SHARE: '0.25' } as unknown as NodeJS.ProcessEnv)).toEqual({ background: 20, bulk: 5, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5 });
+    expect(spendCaps({ AI_DAILY_CAP_USD: '20', AI_BULK_SHARE: '0.25' } as unknown as NodeJS.ProcessEnv)).toEqual({ background: 20, bulk: 5, interactive: 5, search: 1, coreReserve: 1.5, exchange: 1.5, verify: 2 });
     expect(spendCaps({ AI_CORE_RESERVE_USD: '3', AI_EXCHANGE_DAILY_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 3, exchange: 1 });
-    expect(spendCaps({ AI_DAILY_CAP_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 1, exchange: 1 });
+    expect(spendCaps({ AI_DAILY_CAP_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 1, exchange: 1, verify: 1 });
   });
 
   it('stops bulk before core, and never lets background spend touch the interactive pool', () => {
-    const caps = { background: 12, bulk: 6, interactive: 5, search: 1, coreReserve: 0, exchange: 12 };
+    const caps = { background: 12, bulk: 6, interactive: 5, search: 1, coreReserve: 0, exchange: 12, verify: 12 };
     const t = { interactive: 0, search: 0, core: 3, bulk: 6, backlog: 0 };
     expect(overCap('bulk', t, caps)).toMatch(/^bulk/);
     expect(overCap('core', t, caps)).toBeNull();
@@ -48,35 +48,44 @@ describe('AI spend guard', () => {
     expect(laneFor('wire-archive')).toBe('bulk');
     expect(groupOf('edgar-realtime')).toBe('reserved');
     expect(groupOf('press-releases')).toBe('reserved');
-    expect(groupOf('flag-fixer')).toBe('reserved');
+    expect(groupOf('deal-gate')).toBe('reserved');
+    expect(groupOf('flag-fixer')).toBe('verify');
+    expect(groupOf('primary-verify')).toBe('verify');
     expect(groupOf('hkex-backfill')).toBe('exchange');
     expect(groupOf('cninfo:batch')).toBe('exchange');
     expect(groupOf('asset-classify')).toBeNull();
   });
 
-  describe('reserved slice for EDGAR, newswires and verification (lean $6, $2 reserved, exchanges $1.50)', () => {
+  describe('intake reserve (lean $6: $1.50 held for EDGAR/newswires/gate, verification $2, exchanges $1.50)', () => {
     const caps = spendCaps({} as unknown as NodeJS.ProcessEnv);
     const lanes = (core: number, bulk: number) => ({ interactive: 0, search: 0, core, bulk, backlog: 0 });
+    const g = (reserved: number, exchange: number, verify = 0) => ({ reserved, exchange, verify });
 
-    it('stops exchange and bulk sources $2 short of the cap while EDGAR/newswires have not spent', () => {
-      // Exchanges $1.50 + bulk $2.00 + other core $0.50 = $4.00 = cap - reserve.
-      const groups = { reserved: 0, exchange: 1.4 };
-      expect(overCap('core', lanes(2, 2), caps, { source: 'hkex', groups })).toMatch(/held for EDGAR/);
-      expect(overCap('bulk', lanes(2.1, 1.9), caps, { source: 'asset-classify', groups })).toMatch(/held for EDGAR/);
-      expect(overCap('core', lanes(2, 2), caps, { source: 'edgar-realtime', groups })).toBeNull();
-      expect(overCap('core', lanes(2, 2), caps, { source: 'press-releases', groups })).toBeNull();
-      expect(overCap('core', lanes(2, 2), caps, { source: 'primary-verify', groups })).toBeNull();
+    it('stops exchange, bulk and verification $1.50 short of the cap while intake has not spent', () => {
+      const groups = g(0, 1.4, 1.9);
+      expect(overCap('core', lanes(2.5, 2), caps, { source: 'hkex', groups })).toMatch(/held for EDGAR/);
+      expect(overCap('bulk', lanes(2.6, 1.9), caps, { source: 'asset-classify', groups })).toMatch(/held for EDGAR/);
+      expect(overCap('core', lanes(2.5, 2), caps, { source: 'primary-verify', groups })).toMatch(/held for EDGAR/);
+      expect(overCap('core', lanes(2.5, 2), caps, { source: 'edgar-realtime', groups })).toBeNull();
+      expect(overCap('core', lanes(2.5, 2), caps, { source: 'press-releases', groups })).toBeNull();
+      expect(overCap('core', lanes(2.5, 2), caps, { source: 'deal-gate', groups })).toBeNull();
     });
 
-    it('releases the reserve as the reserved sources spend it, and never lets total background pass the cap', () => {
-      expect(overCap('core', lanes(3, 2), caps, { source: 'cninfo', groups: { reserved: 1, exchange: 0.5 } })).toMatch(/held/); // $5 >= $6 - $1
-      expect(overCap('core', lanes(3, 2), caps, { source: 'cninfo', groups: { reserved: 2, exchange: 0.5 } })).toBeNull();
-      expect(overCap('core', lanes(4, 2), caps, { source: 'edgar-realtime', groups: { reserved: 2, exchange: 0.5 } })).toMatch(/^background \$6.00 of \$6.00$/);
+    it('reproduces Nov 29: verification spent $3.20 by 05:00; now it stops at $2 and the 15:00 newswire run gets through', () => {
+      expect(overCap('core', lanes(2, 2), caps, { source: 'flag-fixer', groups: g(0, 0.8, 2) })).toMatch(/^verification \$2.00 of \$2.00$/);
+      expect(overCap('core', lanes(2.5, 2), caps, { source: 'press-releases', groups: g(0, 0.8, 2) })).toBeNull();
+    });
+
+    it('releases the reserve as intake spends it, and never lets total background pass the cap', () => {
+      expect(overCap('core', lanes(3, 2), caps, { source: 'cninfo', groups: g(1, 0.5) })).toBeNull(); // $5 < $6 - $0.50
+      expect(overCap('core', lanes(3.6, 2), caps, { source: 'cninfo', groups: g(0.5, 0.5) })).toMatch(/held/);
+      expect(overCap('core', lanes(3.6, 2), caps, { source: 'cninfo', groups: g(1.5, 0.5) })).toBeNull();
+      expect(overCap('core', lanes(4, 2), caps, { source: 'edgar-realtime', groups: g(2, 0.5) })).toMatch(/^background \$6.00 of \$6.00$/);
     });
 
     it('caps the exchange scanners together', () => {
-      expect(overCap('core', lanes(1.5, 0), caps, { source: 'dart', groups: { reserved: 0, exchange: 1.5 } })).toMatch(/^exchanges/);
-      expect(overCap('core', lanes(1.5, 0), caps, { source: 'sec-edgar', groups: { reserved: 0, exchange: 1.5 } })).toBeNull();
+      expect(overCap('core', lanes(1.5, 0), caps, { source: 'dart', groups: g(0, 1.5) })).toMatch(/^exchanges/);
+      expect(overCap('core', lanes(1.5, 0), caps, { source: 'sec-edgar', groups: g(0, 1.5) })).toBeNull();
     });
 
     it('falls back to the lane caps when the per-source ledger cannot be read', () => {
