@@ -1,7 +1,7 @@
 const rpc = jest.fn();
 jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc }) }));
 
-import { __resetSpendGuardCache, backlogBlocked, backlogPlan, groupOf, guardedFetch, laneFor, overCap, spendCaps, usageCostUsd } from '@/lib/ai/spend-guard';
+import { __resetSpendGuardCache, backlogBlocked, backlogPlan, groupOf, guardedFetch, isNewDealSource, laneFor, overCap, spendCaps, usageCostUsd } from '@/lib/ai/spend-guard';
 
 const lean = {} as unknown as NodeJS.ProcessEnv;
 const full = { AI_BUDGET_MODE: 'full' } as unknown as NodeJS.ProcessEnv;
@@ -24,11 +24,11 @@ describe('AI spend guard', () => {
   });
 
   it('has low lean caps, higher full caps, and honours env overrides', () => {
-    expect(spendCaps(lean)).toEqual({ background: 6, bulk: 2, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5 });
+    expect(spendCaps(lean)).toEqual({ background: 6, bulk: 2, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5, newDealReserve: 1 });
     expect(spendCaps(full).background).toBe(150);
-    expect(spendCaps({ AI_DAILY_CAP_USD: '20', AI_BULK_SHARE: '0.25' } as unknown as NodeJS.ProcessEnv)).toEqual({ background: 20, bulk: 5, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5 });
+    expect(spendCaps({ AI_DAILY_CAP_USD: '20', AI_BULK_SHARE: '0.25' } as unknown as NodeJS.ProcessEnv)).toEqual({ background: 20, bulk: 5, interactive: 5, search: 1, coreReserve: 2, exchange: 1.5, newDealReserve: 1 });
     expect(spendCaps({ AI_CORE_RESERVE_USD: '3', AI_EXCHANGE_DAILY_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 3, exchange: 1 });
-    expect(spendCaps({ AI_DAILY_CAP_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 1, exchange: 1 });
+    expect(spendCaps({ AI_DAILY_CAP_USD: '1' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ coreReserve: 1, exchange: 1, newDealReserve: 1 });
   });
 
   it('stops bulk before core, and never lets background spend touch the interactive pool', () => {
@@ -82,6 +82,38 @@ describe('AI spend guard', () => {
     it('falls back to the lane caps when the per-source ledger cannot be read', () => {
       expect(overCap('core', lanes(3.9, 2), caps, { source: 'hkex', groups: null })).toBeNull();
       expect(overCap('core', lanes(3.9, 2), caps)).toBeNull();
+    });
+  });
+
+  describe('new-deal slice for EDGAR realtime and newswires (lean $1 of the $6)', () => {
+    const caps = spendCaps({} as unknown as NodeJS.ProcessEnv);
+    const lanes = (core: number, bulk: number) => ({ interactive: 0, search: 0, core, bulk, backlog: 0 });
+
+    it('defaults to $1 lean and is configurable', () => {
+      expect(caps.newDealReserve).toBe(1);
+      expect(spendCaps({ AI_NEW_DEAL_RESERVE_USD: '0.5' } as unknown as NodeJS.ProcessEnv).newDealReserve).toBe(0.5);
+      expect(isNewDealSource('edgar-realtime')).toBe(true);
+      expect(isNewDealSource('press-releases:batch')).toBe(true);
+      expect(isNewDealSource('primary-verify')).toBe(false);
+    });
+
+    it('Nov 30 2026 ledger: verification can no longer spend the money afternoon 8-Ks need', () => {
+      // 05:30 UTC: primary-verify 1.98 + flag-fixer 1.50 (reserved, core) + cninfo 0.47; classify/pipeline/intent 1.99 bulk = $5.94.
+      // Before: verification kept spending to $6 and edgar-realtime got "background $6.02 of $6.00" all day.
+      const groups = { reserved: 3.48, exchange: 0.47, newDeals: 0 };
+      expect(overCap('core', lanes(3.95, 1.05), caps, { source: 'primary-verify', groups })).toMatch(/held for EDGAR realtime and newswires/);
+      expect(overCap('core', lanes(3.95, 1.05), caps, { source: 'flag-fixer', groups })).toMatch(/held for EDGAR realtime and newswires/);
+      expect(overCap('bulk', lanes(3.95, 1.05), caps, { source: 'asset-classify', groups })).toMatch(/held/);
+      expect(overCap('core', lanes(3.95, 1.05), caps, { source: 'edgar-realtime', groups })).toBeNull();
+      expect(overCap('core', lanes(3.95, 1.05), caps, { source: 'press-releases', groups })).toBeNull();
+    });
+
+    it('releases as EDGAR/newswires spend, never passes the cap, and fails open when the split is unknown', () => {
+      expect(overCap('core', lanes(5.5, 0), caps, { source: 'primary-verify', groups: { reserved: 3, exchange: 0, newDeals: 0.4 } })).toMatch(/\$0.60 held/); // $5.50 >= $6 - $0.60
+      expect(overCap('core', lanes(5.3, 0), caps, { source: 'primary-verify', groups: { reserved: 3, exchange: 0, newDeals: 0.4 } })).toBeNull();
+      expect(overCap('core', lanes(5.5, 0), caps, { source: 'primary-verify', groups: { reserved: 3, exchange: 0, newDeals: 1 } })).toBeNull();
+      expect(overCap('core', lanes(6, 0), caps, { source: 'edgar-realtime', groups: { reserved: 3, exchange: 0, newDeals: 0 } })).toMatch(/^background \$6.00 of \$6.00$/);
+      expect(overCap('core', lanes(5.5, 0), caps, { source: 'primary-verify', groups: { reserved: 3, exchange: 0 } })).toBeNull();
     });
   });
 
