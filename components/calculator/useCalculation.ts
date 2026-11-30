@@ -55,6 +55,8 @@ export function buildCalculationInput(s: CalculatorFormState): CalculationInput 
     peakSalesOverrideM: s.peakSalesOverrideM,  // R23
     ...(s.dealType === 'reformulation' ? { reformulationSubType: s.reformulationSubType } : {}),
     ...(s.dealType === 'acquisition' ? { acquisitionScope: s.acquisitionScope ?? 'company' } : {}),
+    ...(s.counterpartyTier === 'top20' || s.counterpartyTier === 'other' ? { counterpartyTier: s.counterpartyTier } : {}),
+    ...(s.licensorInChina === 'yes' || s.licensorInChina === 'no' ? { licensorInChina: s.licensorInChina === 'yes' } : {}),
     ...(s.therapeuticArea === 'neurology' ? { bbbPenetration: s.bbbPenetration, diseaseProgression: s.diseaseProgression, biomarkerValidation: s.biomarkerValidation } : {}),
     ...(s.therapeuticArea === 'immunology' ? { immuneResetPotential: s.immuneResetPotential, targetSpecificity: s.targetSpecificity, diseaseSeverity: s.diseaseSeverity, treatmentGoal: s.treatmentGoal } : {}),
     ...(s.therapeuticArea === 'metabolic' ? { mechanismDifferentiation: s.mechanismDifferentiation, weightLossEfficacy: s.weightLossEfficacy, routeOfAdministration: s.routeOfAdministration, comorbidityBreadth: s.comorbidityBreadth, metabolicTreatmentApproach: s.metabolicTreatmentApproach } : {}),

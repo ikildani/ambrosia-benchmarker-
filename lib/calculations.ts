@@ -66,6 +66,11 @@ function fmtM(v: number): string {
   return v >= 1000 ? `${(v / 1000).toFixed(1)}B` : `${Math.round(v)}M`;
 }
 import { validateCalculationOutput, type GuardrailWarning } from './output-guardrails';
+import {
+  DEAL_TERM_MODEL, benchmarkPrediction, describeBenchmark, holdoutUpfrontCoverage, neutralInput, type DealTermBenchmark,
+} from '@/lib/valuation/calculator-benchmark';
+
+const DEAL_TERM_MODEL_FITTED_AT = DEAL_TERM_MODEL.fittedAt;
 export type { GuardrailWarning } from './output-guardrails';
 
 // Live-calibrated benchmarks (merges static JSON with DB-driven calibrations)
@@ -492,6 +497,15 @@ export interface CalculationInput {
   equityInvestment?: number;
   // Custom model assumptions (Pro feature)
   customAssumptions?: import('@/lib/financial/types').CustomAssumptions;
+
+  // Deal context for the deal-term benchmark model (lib/valuation). Unset = not known: the estimate averages over
+  // the mix of comparable deals.
+  /** Likely licensee / acquirer: one of the top-20 biopharma groups, or another company. */
+  counterpartyTier?: 'top20' | 'other';
+  /** Licensor based in Greater China (China out-licensing). */
+  licensorInChina?: boolean;
+  /** Platform or multi-program deal rather than a single asset. */
+  multiAsset?: boolean;
 }
 
 // Drill-down data for expanded metric views
@@ -529,6 +543,12 @@ export interface BaselineProvenance {
   /** Product of all dampened multipliers applied to the baseline median. */
   effectiveMultiplier: number;
   dealTypeMultiplier: number;
+  /**
+   * 'deal-term-model': the baseline is the benchmark model's comparable-deal median for this stage, area, modality,
+   * deal type and territory (sampleSize = comparable deals at this stage in this area), and effectiveMultiplier is
+   * the asset-specific adjustment. Absent: the multiplier engine's phase baseline.
+   */
+  method?: 'deal-term-model';
 }
 
 export interface DrillDownData {
@@ -565,6 +585,12 @@ export interface DealTypeLabels {
   dealTypeDisplay: string; // e.g., "Acquisition (M&A)"
 }
 
+/** Headline upfront / total from the deal-term benchmark model, replacing the multiplier engine's level. */
+interface DealTermAnchor {
+  upfront: { low: number; median: number; high: number };
+  totalDealValue: { low: number; median: number; high: number };
+}
+
 export interface CalculationResult {
   terms: DealTerms;
   tieredRoyalties: TieredRoyalties;
@@ -597,6 +623,12 @@ export interface CalculationResult {
 
   // Output guardrail warnings (auto-populated)
   warnings?: GuardrailWarning[];
+
+  /**
+   * Deal-term benchmark behind the headline upfront and total (comparable-deal quantiles, deal counts, confidence).
+   * terms.upfront / terms.totalDealValue are these P10 / P50 / P90 times the asset adjustment.
+   */
+  dealTermBenchmark?: DealTermBenchmark;
 
   // Financial modeling results (populated for pro/report tier)
   financialModel?: {
@@ -1165,7 +1197,100 @@ function sanitizeRoyaltyRange(r: { low: number; high: number }): { low: number; 
   };
 }
 
+/**
+ * The multiplier engine as shipped before the deal-term benchmark model (Nov 2026): TA phase baselines x dampened
+ * multipliers x deal-type factor, upfront as a phase share of total. Kept for the asset-specific adjustments and for
+ * the out-of-sample benchmark (lib/valuation/benchmark-adapters.ts), which scores it as "shipped calculator".
+ */
+export function calculateLegacyDealTerms(input: CalculationInput): CalculationResult {
+  return calculateDealTermsCore(input);
+}
+
+/** Round $M for display: one decimal below $10M, whole $M above. */
+function roundM(x: number): number {
+  return x < 10 ? Math.round(x * 10) / 10 : Math.round(x);
+}
+
+/**
+ * Deal terms for an asset. The headline upfront and total deal value (median and P10-P90 range) come from the
+ * deal-term benchmark model (lib/valuation/deal-term-model.ts), fitted on primary-sourced deals and validated out
+ * of sample (docs/deal-term-benchmark.md). Inputs the model does not see move the number through the multiplier
+ * engine's ratio of the user's inputs to a neutral profile (lib/valuation/calculator-benchmark.ts). Milestones,
+ * royalties, labels and drill-downs are built on that headline exactly as before.
+ */
 export function calculateDealTerms(input: CalculationInput): CalculationResult {
+  const legacy = calculateDealTermsCore(input);
+  const neutral = calculateDealTermsCore(neutralInput(input));
+  const ratio = (a: number, b: number) => (a > 0 && b > 0 && Number.isFinite(a / b) ? a / b : 1);
+  const adjU = ratio(legacy.terms.upfront.median, neutral.terms.upfront.median);
+  const adjT = ratio(legacy.terms.totalDealValue.median, neutral.terms.totalDealValue.median);
+  const pred = benchmarkPrediction(input);
+  const total = {
+    low: roundM(pred.total.p10 * adjT),
+    median: roundM(pred.total.p50 * adjT),
+    high: roundM(pred.total.p90 * adjT),
+  };
+  const upfront = {
+    low: Math.min(roundM(pred.upfront.p10 * adjU), total.low),
+    median: Math.min(roundM(pred.upfront.p50 * adjU), total.median),
+    high: Math.min(roundM(pred.upfront.p90 * adjU), total.high),
+  };
+  const result = calculateDealTermsCore(input, { upfront, totalDealValue: total });
+  const benchmark = describeBenchmark(input, pred, { upfront: adjU, totalDealValue: adjT });
+  result.dealTermBenchmark = benchmark;
+
+  // Modifiers shared with the neutral profile (modality, territory, deal structure, and every default) cancel in
+  // the asset adjustment: the benchmark model prices those from comparable deals. Show them as not applied.
+  const shared = new Set(neutral.modifiers.map((m) => `${m.name}|${m.multiplier.toFixed(6)}`));
+  for (const m of result.modifiers) {
+    if (shared.has(`${m.name}|${m.multiplier.toFixed(6)}`)) {
+      m.applied = 1;
+      m.context = `${m.context ? `${m.context}. ` : ''}Priced from comparable deals by the benchmark model, not applied as a multiplier.`;
+    }
+  }
+  result.drillDown = {
+    ...result.drillDown,
+    ...Object.fromEntries((['upfront', 'totalDealValue'] as const).map((k) => [k, {
+      ...result.drillDown[k],
+      factors: result.drillDown[k].factors.map((f) => {
+        const m = result.modifiers.find((x) => x.name === f.name);
+        return m && m.applied === 1 ? { ...f, appliedPercentage: 0, context: m.context } : f;
+      }),
+    }])),
+  };
+  const provenance = (k: 'upfront' | 'totalDealValue') => {
+    const b = result.drillDown[k].baseline;
+    if (!b) return;
+    result.drillDown[k].baseline = {
+      ...b,
+      totalValueMedian: roundM(pred.total.p50),
+      upfrontMedian: roundM(pred.upfront.p50),
+      sampleSize: pred.upfront.nCell,
+      calibratedAt: DEAL_TERM_MODEL_FITTED_AT,
+      source: 'calibrated',
+      effectiveMultiplier: k === 'upfront' ? adjU : adjT,
+      dealTypeMultiplier: 1,
+      method: 'deal-term-model',
+    };
+  };
+  provenance('upfront');
+  provenance('totalDealValue');
+  const n = benchmark.comparableDeals;
+  const coverage = holdoutUpfrontCoverage(benchmark.inputsUsed.counterpartyTier !== 'unknown');
+  const rangeNote =
+    `The low and high are the 10th and 90th percentiles of comparable primary-sourced deals (${n.sameStageAndArea} at this stage in this area, ` +
+    `${n.sameStage} at this stage overall), from a model fitted on ${n.upfrontTotal.toLocaleString('en-US')} disclosed upfronts.` +
+    (coverage != null ? ` On 2025-2026 deals the model never saw, ${Math.round(coverage * 100)}% of upfronts landed inside this band.` : '') +
+    ` Confidence: ${benchmark.confidence}.`;
+  const width = (r: { low: number; median: number; high: number }) => (r.median > 0 ? Math.round(((r.high - r.low) / 2 / r.median) * 100) : 0);
+  result.drillDown.upfront.rangeExplanation = `Upfront payments are guaranteed at signing. ${rangeNote}`;
+  result.drillDown.upfront.rangeWidthPercent = width(result.terms.upfront);
+  result.drillDown.totalDealValue.rangeExplanation = `Total deal value is upfront plus all milestones if every one is paid. ${rangeNote}`;
+  result.drillDown.totalDealValue.rangeWidthPercent = width(result.terms.totalDealValue);
+  return result;
+}
+
+function calculateDealTermsCore(input: CalculationInput, anchor?: DealTermAnchor): CalculationResult {
   // Resolve benchmarks per call, not per module load. The module-level
   // snapshot below is taken before the Supabase calibration overlay has
   // loaded, so using it here meant the engine silently ran on static JSON
@@ -2023,6 +2148,14 @@ export function calculateDealTerms(input: CalculationInput): CalculationResult {
     }
   }
 
+  // Deal-term benchmark anchor: replaces the multiplier engine's level and band with the model's (the structural
+  // overlays above are already inside the anchor through the asset-adjustment ratio).
+  if (anchor) {
+    totalDealValue.low = anchor.totalDealValue.low;
+    totalDealValue.median = anchor.totalDealValue.median;
+    totalDealValue.high = anchor.totalDealValue.high;
+  }
+
   // Deal type upfront ratio overrides — each deal structure has distinct economics:
   // - Acquisition: 70-95% upfront (full control, premium for certainty)
   // - Co-development: 15-30% upfront (shared risk/reward, lower initial commitment)
@@ -2055,7 +2188,7 @@ export function calculateDealTerms(input: CalculationInput): CalculationResult {
   // to prevent upfront from exceeding the total deal value (which would produce negative
   // milestones). This protects acquisitions (upfrontRatios.high = 0.95) from inversion.
   const upfrontHighRaw = totalDealValue.high * adjustedRatioHigh;
-  const upfront = {
+  const upfront = anchor ? { ...anchor.upfront } : {
     low: Math.round(totalDealValue.low * adjustedRatioLow * 0.9),
     median: Math.round(totalDealValue.median * adjustedRatioMedian),
     high: Math.round(Math.min(upfrontHighRaw, totalDealValue.high))
@@ -2086,9 +2219,16 @@ export function calculateDealTerms(input: CalculationInput): CalculationResult {
       : phaseConfig.milestoneAllocations[input.phase]);
   // Clamp milestones to ≥ 0 (acquisitions with ~95% upfront can leave near-zero
   // milestone buckets; negative values would produce range inversions downstream).
-  const totalMilestones = {
+  // With the benchmark anchor, upfront and total are separate comparable-deal percentiles, so (total - upfront) at
+  // P10 / P90 is not a milestone range; scale the median milestones by the total's spread instead.
+  const milestoneMedian = Math.max(0, totalDealValue.median - upfront.median);
+  const totalMilestones = anchor && totalDealValue.median > 0 ? {
+    low: Math.round(milestoneMedian * (totalDealValue.low / totalDealValue.median)),
+    median: milestoneMedian,
+    high: Math.round(milestoneMedian * (totalDealValue.high / totalDealValue.median)),
+  } : {
     low: Math.max(0, totalDealValue.low - upfront.low),
-    median: Math.max(0, totalDealValue.median - upfront.median),
+    median: milestoneMedian,
     high: Math.max(0, totalDealValue.high - upfront.high)
   };
 
@@ -2164,7 +2304,9 @@ export function calculateDealTerms(input: CalculationInput): CalculationResult {
   };
 
   // Calculate deal recommendation
-  const recommendedUpfrontPercent = Math.round(adjustedRatioMedian * 100);
+  const recommendedUpfrontPercent = anchor && anchor.totalDealValue.median > 0
+    ? Math.round((anchor.upfront.median / anchor.totalDealValue.median) * 100)
+    : Math.round(adjustedRatioMedian * 100);
   const dealRecommendation: DealRecommendation = {
     upfrontPercent: recommendedUpfrontPercent,
     milestonePercent: 100 - recommendedUpfrontPercent,
@@ -2848,6 +2990,18 @@ export const dealTypeDescriptions: Record<string, string> = {
   collaboration: 'Early research partnership, milestone-driven',
   reformulation: 'Line extension, new formulation, or 505(b)(2) pathway referencing prior approval',
 };
+
+export const counterpartyTierOptions = [
+  { value: 'unknown', label: 'Not sure yet' },
+  { value: 'top20', label: 'Top-20 pharma' },
+  { value: 'other', label: 'Mid-size, biotech or regional' },
+];
+
+export const licensorInChinaOptions = [
+  { value: 'unknown', label: 'Not sure' },
+  { value: 'no', label: 'No' },
+  { value: 'yes', label: 'Yes, Greater China' },
+];
 
 export const acquisitionScopeOptions = [
   { value: 'company', label: 'Whole company' },

@@ -68,20 +68,26 @@ export function renderValuationBridgePage(data: PDFReportData, meta: ReportMeta)
   // area, then every modifier the engine applied, so the reader can follow the
   // arithmetic instead of trusting a label.
   const baseline = data.result.drillDown?.totalDealValue?.baseline ?? null;
-  const mods = (data.result.modifiers ?? []).filter(m => Number.isFinite(m.multiplier) && Math.abs(m.multiplier - 1) >= 0.005);
+  const isModel = baseline?.method === 'deal-term-model';
+  // With the deal-term model, only the asset-specific modifiers move the number (applied != 1); show their applied value.
+  const mods = (data.result.modifiers ?? [])
+    .map(m => (isModel ? { ...m, multiplier: m.applied ?? m.multiplier } : m))
+    .filter(m => Number.isFinite(m.multiplier) && Math.abs(m.multiplier - 1) >= 0.005);
   const shownMods = [...mods].sort((a, b) => Math.abs(b.multiplier - 1) - Math.abs(a.multiplier - 1)).slice(0, 8);
   const headlineMid = data.result.terms.totalDealValue.median;
   const buildUp = baseline ? `
       <div class="card-sm" style="margin-bottom: 8px; padding: 6px 12px;">
         ${microLabel('How the calibrated headline is built')}
         <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 8.5px; color: ${COLORS.gray700};">
-          <span><strong style="color: ${COLORS.navy};">${fmtM(baseline.totalValueMedian)}</strong> ${escapeHtml(String(baseline.therapeuticArea))} ${escapeHtml(String(baseline.phase).replace(/_/g, ' '))} baseline median${baseline.source === 'calibrated' ? ` (calibrated from ${baseline.sampleSize ?? '—'} disclosed deals${baseline.calibratedAt ? `, ${escapeHtml(String(baseline.calibratedAt).slice(0, 10))}` : ''})` : ' (static table; no calibration for this cell yet)'}</span>
+          ${isModel
+            ? `<span><strong style="color: ${COLORS.navy};">${fmtM(baseline.totalValueMedian)}</strong> comparable-deal median from the deal-term benchmark model (${escapeHtml(String(baseline.therapeuticArea))}, ${escapeHtml(String(baseline.phase).replace(/_/g, ' '))}; ${baseline.sampleSize ?? '—'} comparable deals at this stage in this area)</span>`
+            : `<span><strong style="color: ${COLORS.navy};">${fmtM(baseline.totalValueMedian)}</strong> ${escapeHtml(String(baseline.therapeuticArea))} ${escapeHtml(String(baseline.phase).replace(/_/g, ' '))} baseline median${baseline.source === 'calibrated' ? ` (calibrated from ${baseline.sampleSize ?? '—'} disclosed deals${baseline.calibratedAt ? `, ${escapeHtml(String(baseline.calibratedAt).slice(0, 10))}` : ''})` : ' (static table; no calibration for this cell yet)'}</span>`}
           ${Number.isFinite(baseline.dealTypeMultiplier) && Math.abs(baseline.dealTypeMultiplier - 1) >= 0.005 ? `<span>× <strong>${baseline.dealTypeMultiplier.toFixed(2)}</strong> deal structure</span>` : ''}
           ${shownMods.map(m => `<span>× <strong>${m.multiplier.toFixed(2)}</strong> ${escapeHtml(m.name)}${m.context ? ` <span style="color: ${COLORS.gray400};">(${escapeHtml(m.context)})</span>` : ''}</span>`).join('')}
           ${mods.length > shownMods.length ? `<span style="color: ${COLORS.gray400};">and ${mods.length - shownMods.length} smaller modifier${mods.length - shownMods.length === 1 ? '' : 's'}</span>` : ''}
-          <span>= <strong style="color: ${COLORS.teal};">${fmtM(headlineMid)}</strong> headline mid (effective × ${Number.isFinite(baseline.effectiveMultiplier) ? baseline.effectiveMultiplier.toFixed(2) : '—'}; ±${Math.round(baseline.rangeWidthPercent ?? 0)}% range)</span>
+          <span>= <strong style="color: ${COLORS.teal};">${fmtM(headlineMid)}</strong> headline mid (effective × ${Number.isFinite(baseline.effectiveMultiplier) ? baseline.effectiveMultiplier.toFixed(2) : '—'}; ${isModel ? '10th–90th percentile range of comparable deals' : `±${Math.round(baseline.rangeWidthPercent ?? 0)}% range`})</span>
         </div>
-        <div style="margin-top: 4px; font-size: 7.5px; color: ${COLORS.gray400};">Multipliers are dampened before they compound; the Deal Terms page in the appendix lists every one with its source.</div>
+        <div style="margin-top: 4px; font-size: 7.5px; color: ${COLORS.gray400};">${isModel ? 'Stage, area, modality, deal type and territory are priced by the benchmark model; the multipliers shown are the asset-specific adjustments on top.' : 'Multipliers are dampened before they compound; the Deal Terms page in the appendix lists every one with its source.'}</div>
       </div>` : '';
 
   return `
