@@ -178,6 +178,19 @@ describe('deriveOwnership: migration 197 rules', () => {
       .toBe('sponsor_default');
   });
 
+  it('a renamed in-licensed drug does not become the licensee\'s own series (migration 202)', () => {
+    // Verastem VS-7375 is GenFleet's GFH375: trusted foreign originator, GenFleet sponsored it first.
+    const r = deriveOwnership(input({
+      companyId: 'c-verastem',
+      assetName: 'VS-7375',
+      drug: { id: 'd1', originatorCompanyId: BIOGEN, confidence: 85, maxPhase: 'phase_2' },
+      armRoles: ['experimental'],
+      codePrefixOriginators: 3,
+      laterSponsor: true,
+    }));
+    expect(r).toMatchObject({ status: 'unknown', rule: 'originator_mismatch' });
+  });
+
   it('an originator in the same corporate family is a match', () => {
     const r = deriveOwnership(input({ drug: { id: 'd1', originatorCompanyId: MERCK, confidence: 90, maxPhase: 'phase_2' }, originatorInFamily: true, armRoles: ['experimental'] }));
     expect(r.rule).toBe('originator_match');
