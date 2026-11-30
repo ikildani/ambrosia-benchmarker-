@@ -3,6 +3,8 @@
  *
  *   POST  { assetId, owner, availability, duplicate, comment? }   one review (three rows) + correction
  *   GET   ?q=<name>                                                company lookup for owner corrections
+ *   GET   ?next=1&order=top|random&skip=<ids>                       the next program and its evidence (the page
+ *                                                                  prefetches it so "all correct" moves on at once)
  *
  * Auth: admin email session or ADMIN_API_KEY bearer (lib/admin-auth), re-checked here because the
  * route is its own entry point.
@@ -12,7 +14,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminAuth } from '@/lib/admin-auth';
 import { getAuthenticatedUser } from '@/lib/auth-helpers';
 import { createServiceClient } from '@/lib/supabase/server';
-import { recordAudit, searchCompanies, validateSubmission, type AuditSubmission } from '@/lib/radar/qa/audit';
+import {
+  auditProgress,
+  loadAuditEvidence,
+  loadAuditQueue,
+  parseAuditOrder,
+  pickNext,
+  recordAudit,
+  searchCompanies,
+  validateSubmission,
+  type AuditSubmission,
+} from '@/lib/radar/qa/audit';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +56,20 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const denied = await verifyAdminAuth(request);
   if (denied) return denied;
-  const q = request.nextUrl.searchParams.get('q') ?? '';
+  const params = request.nextUrl.searchParams;
+  if (params.get('next') === '1') {
+    try {
+      const supabase = createServiceClient();
+      const queue = await loadAuditQueue(supabase);
+      const skip = new Set((params.get('skip') ?? '').split(',').filter(id => UUID_RE.test(id)).slice(0, 400));
+      const target = pickNext(queue, skip, Math.random, parseAuditOrder(params.get('order')));
+      const evidence = target ? await loadAuditEvidence(supabase, target.asset_id, target.rank) : null;
+      return NextResponse.json({ evidence, progress: auditProgress(queue) });
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+    }
+  }
+  const q = params.get('q') ?? '';
   try {
     return NextResponse.json({ companies: await searchCompanies(createServiceClient(), q) });
   } catch (err) {

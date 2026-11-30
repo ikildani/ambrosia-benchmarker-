@@ -2,12 +2,12 @@
 
 /**
  * One program of the /admin/radar-audit queue: evidence on the left, the three verdicts on the right.
- * Built for ~30 seconds a program: Y saves "all correct" and loads the next one; 1 / 2 / 3 flip owner,
- * availability and duplicate to "wrong" and open their correction; Enter saves; S skips.
+ * Built for ~30 seconds a program: Y saves "all correct" and shows the next one (already prefetched by
+ * RadarAuditSession); 1 / 2 / 3 flip owner, availability and duplicate to "wrong" and open their
+ * correction; Enter saves; S skips.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   AVAILABILITY_CORRECTIONS,
   OWNER_CORRECTIONS,
@@ -21,7 +21,8 @@ import type { OwnershipStatus } from '@/lib/radar/types';
 
 interface Props {
   evidence: AuditEvidence;
-  skip: string[];
+  /** Saved or skipped: the session (RadarAuditSession) swaps in the prefetched next program. */
+  onDone: (kind: 'saved' | 'skipped') => void | Promise<void>;
 }
 
 type CompanyHit = { id: string; name: string; company_type: string | null; country: string | null };
@@ -40,8 +41,7 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
   );
 }
 
-export function RadarAuditCard({ evidence, skip }: Props) {
-  const router = useRouter();
+export function RadarAuditCard({ evidence, onDone }: Props) {
   const { asset, company, drug } = evidence;
   const [ownerWrong, setOwnerWrong] = useState(false);
   const [availWrong, setAvailWrong] = useState(false);
@@ -62,13 +62,6 @@ export function RadarAuditCard({ evidence, skip }: Props) {
     const seen = new Set<string>();
     return [...evidence.sameDrugElsewhere, ...evidence.sameTargetInFamily].filter(p => (seen.has(p.id) ? false : (seen.add(p.id), true)));
   }, [evidence]);
-
-  const next = useCallback((extraSkip?: string) => {
-    const ids = extraSkip ? [...skip, extraSkip] : skip;
-    const qs = ids.length ? `?skip=${ids.slice(-200).join(',')}` : '';
-    router.push(`/admin/radar-audit${qs}`);
-    router.refresh();
-  }, [router, skip]);
 
   const submit = useCallback(async (allCorrect: boolean) => {
     if (busy) return;
@@ -98,12 +91,13 @@ export function RadarAuditCard({ evidence, skip }: Props) {
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-      next();
+      await onDone('saved');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
       setBusy(false);
     }
-  }, [busy, asset.id, ownerWrong, ownerStatus, relation, relationParent, availWrong, partnership, dupWrong, duplicateOf, comment, next]);
+  }, [busy, asset.id, ownerWrong, ownerStatus, relation, relationParent, availWrong, partnership, dupWrong, duplicateOf, comment, onDone]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -116,11 +110,11 @@ export function RadarAuditCard({ evidence, skip }: Props) {
       else if (k === '1') { e.preventDefault(); setOwnerWrong(v => !v); }
       else if (k === '2') { e.preventDefault(); setAvailWrong(v => !v); }
       else if (k === '3') { e.preventDefault(); setDupWrong(v => !v); }
-      else if (k === 's') { e.preventDefault(); next(asset.id); }
+      else if (k === 's') { e.preventDefault(); if (!busy) void onDone('skipped'); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [submit, next, asset.id]);
+  }, [submit, onDone, busy]);
 
   useEffect(() => {
     if (!relation || companyQuery.trim().length < 2) { setCompanyHits([]); return; }
@@ -308,7 +302,7 @@ export function RadarAuditCard({ evidence, skip }: Props) {
             className="flex-1 rounded-full bg-slate-900 text-white py-2 text-sm font-medium disabled:opacity-50">
             Save, next <kbd className="ml-1 text-xs opacity-80">Enter</kbd>
           </button>
-          <button type="button" disabled={busy} onClick={() => next(asset.id)}
+          <button type="button" disabled={busy} onClick={() => void onDone('skipped')}
             className="rounded-full border border-slate-300 px-4 py-2 text-sm">
             Skip <kbd className="text-xs text-slate-500">S</kbd>
           </button>
