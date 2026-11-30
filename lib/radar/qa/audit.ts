@@ -286,11 +286,34 @@ export function auditProgress(queue: readonly AuditQueueRow[]): AuditProgress {
   return { total: queue.length, reviewed, byField };
 }
 
-/** A random unreviewed program (uniform over the top N, so the audit estimates the whole list). */
-export function pickNext(queue: readonly AuditQueueRow[], skip: ReadonlySet<string> = new Set(), random: () => number = Math.random): AuditQueueRow | null {
+/**
+ * Queue order. 'top' (default): the highest-ranked program nobody has reviewed, so the first reviews land on
+ * the programs users see first. 'random': uniform over the top N, an unbiased estimate of the whole top 500.
+ * The scorecard counts both the same way (any review of a top-500 program in the window).
+ */
+export type AuditOrder = 'top' | 'random';
+export const AUDIT_ORDERS: readonly AuditOrder[] = ['top', 'random'];
+
+export function parseAuditOrder(v: string | null | undefined): AuditOrder {
+  return v === 'random' ? 'random' : 'top';
+}
+
+/** The next unreviewed program in the given order (queue rows arrive sorted by rank). */
+export function pickNext(
+  queue: readonly AuditQueueRow[],
+  skip: ReadonlySet<string> = new Set(),
+  random: () => number = Math.random,
+  order: AuditOrder = 'top',
+): AuditQueueRow | null {
   const open = queue.filter(r => !AUDIT_FIELDS.every(x => (r.reviewed_fields ?? []).includes(x)) && !skip.has(r.asset_id));
   if (open.length === 0) return null;
+  if (order === 'top') return open.reduce((best, r) => (r.rank < best.rank ? r : best), open[0]);
   return open[Math.min(open.length - 1, Math.floor(random() * open.length))];
+}
+
+/** Reviews still needed before both scored measures (owner, availability) count on the scorecard. */
+export function reviewsToMeasure(progress: AuditProgress): number {
+  return Math.max(0, AUDIT_MIN_SAMPLE - Math.min(progress.byField.owner, progress.byField.availability));
 }
 
 const ASSET_COLUMNS = [

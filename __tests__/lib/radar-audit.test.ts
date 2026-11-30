@@ -6,8 +6,10 @@ import {
   availabilityClaim,
   buildOverride,
   buildReviewRows,
+  parseAuditOrder,
   pickNext,
   registryUrl,
+  reviewsToMeasure,
   validateSubmission,
   type AuditQueueRow,
   type AuditSubmission,
@@ -32,11 +34,26 @@ describe('audit queue', () => {
     expect(auditProgress(q)).toEqual({ total: 3, reviewed: 1, byField: { owner: 2, availability: 1, duplicate: 1 } });
   });
 
-  it('picks uniformly among programs not fully reviewed, honouring skips', () => {
-    expect(pickNext(q, new Set(), () => 0)?.asset_id).toBe(B);
-    expect(pickNext(q, new Set(), () => 0.99)?.asset_id).toBe(C);
-    expect(pickNext(q, new Set([B]), () => 0)?.asset_id).toBe(C);
-    expect(pickNext(q, new Set([B, C]))).toBeNull();
+  it('random order picks uniformly among programs not fully reviewed, honouring skips', () => {
+    expect(pickNext(q, new Set(), () => 0, 'random')?.asset_id).toBe(B);
+    expect(pickNext(q, new Set(), () => 0.99, 'random')?.asset_id).toBe(C);
+    expect(pickNext(q, new Set([B]), () => 0, 'random')?.asset_id).toBe(C);
+    expect(pickNext(q, new Set([B, C]), Math.random, 'random')).toBeNull();
+  });
+
+  it('top order (the default) walks the feed from the highest rank, honouring skips', () => {
+    const shuffled = [q[2], q[0], q[1]];
+    expect(pickNext(shuffled)?.asset_id).toBe(B);
+    expect(pickNext(shuffled, new Set([B]))?.asset_id).toBe(C);
+    expect(pickNext(shuffled, new Set([B, C]))).toBeNull();
+    expect(parseAuditOrder('random')).toBe('random');
+    expect(parseAuditOrder(undefined)).toBe('top');
+    expect(parseAuditOrder('anything')).toBe('top');
+  });
+
+  it('counts the reviews left before the owner and availability measures count', () => {
+    expect(reviewsToMeasure(auditProgress(q))).toBe(49);
+    expect(reviewsToMeasure({ total: 500, reviewed: 60, byField: { owner: 60, availability: 55, duplicate: 60 } })).toBe(0);
   });
 });
 
