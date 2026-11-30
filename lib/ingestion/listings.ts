@@ -5,7 +5,9 @@
  *   SSE        query.sse.com.cn A-share + STAR lists (full Chinese and English names, listing date)
  *   SZSE       szse.cn A-share list xlsx (full Chinese / English names, listing date, shares, website)
  *   JPX        jpx.co.jp "List of TSE-listed Issues" (English names, sector)
- *   KRX        kind.krx.co.kr corporate list (Korean names, listing date, homepage)
+ *   KRX        OpenDART corpCode.xml (FSS; Korean + English names, stock code) when DART_API_KEY is
+ *              set, each match confirmed listed by company.json (corp_cls Y/K/N); else the
+ *              kind.krx.co.kr corporate list (its web firewall answers 403 to cloud IPs)
  *   TWSE/TPEx  openapi company profiles (Chinese names, listing date, shares, website)
  *   ASX        ASXListedCompanies.csv (names, GICS industry group)
  *   TSX/TSXV   tsx.com company directory JSON
@@ -52,6 +54,8 @@ export interface ListingEntry {
   shares: number | null;
   cik: string | null;
   sourceUrl: string;
+  /** Source-specific identifiers carried into company_listings.metadata (DART corp_code). */
+  extra?: Record<string, unknown>;
 }
 
 export const LISTING_SOURCES = {
@@ -305,6 +309,52 @@ export function parseTickerSuffix(raw: string | null | undefined): { exchange: L
   return exchange ? { exchange, code } : null;
 }
 
+export const DART_CORPCODE_URL = 'https://opendart.fss.or.kr/api/corpCode.xml';
+export const DART_COMPANY_URL = 'https://opendart.fss.or.kr/api/company.json';
+
+function xmlTag(block: string, name: string): string | null {
+  const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(block);
+  const v = m ? decodeHtmlEntities(m[1]).trim() : '';
+  return v || null;
+}
+
+/**
+ * OpenDART CORPCODE.xml: one <list> per DART filer (corp_code, corp_name, corp_eng_name,
+ * stock_code, modify_date). Only rows with a six-character stock code (KOSPI / KOSDAQ / KONEX)
+ * are kept; listing is confirmed per match by company.json before anything is written.
+ */
+export function parseDartCorpCodeXml(xml: string): ListingEntry[] {
+  const out: ListingEntry[] = [];
+  for (const m of xml.matchAll(/<list>([\s\S]*?)<\/list>/g)) {
+    const b = m[1];
+    const code = xmlTag(b, 'stock_code');
+    const corp = xmlTag(b, 'corp_code');
+    if (!code || !/^[0-9A-Z]{6}$/.test(code) || !corp) continue;
+    out.push({
+      exchange: 'KRX', market: null, ticker: code, nameEn: xmlTag(b, 'corp_eng_name'), nameLocal: xmlTag(b, 'corp_name'),
+      listedAt: null, website: null, shares: null, cik: null, sourceUrl: DART_CORPCODE_URL, extra: { dart_corp_code: corp },
+    });
+  }
+  return out;
+}
+
+const DART_CORP_CLS: Record<string, string> = { Y: 'KOSPI', K: 'KOSDAQ', N: 'KONEX' };
+
+/** company.json -> listed market, or null when the filer is not listed (corp_cls E) or the call failed. */
+export function parseDartCompanyJson(j: unknown): { market: string; listedAt: string | null; website: string | null; nameEn: string | null } | null {
+  const o = (j ?? {}) as Record<string, unknown>;
+  if (o.status !== '000') return null;
+  const market = DART_CORP_CLS[String(o.corp_cls ?? '')];
+  if (!market || !/^[0-9A-Z]{6}$/.test(String(o.stock_code ?? '').trim())) return null;
+  const site = String(o.hm_url ?? '').trim();
+  return {
+    market,
+    listedAt: null,
+    website: site ? (/^https?:\/\//i.test(site) ? site : `http://${site}`) : null,
+    nameEn: String(o.corp_name_eng ?? '').trim() || null,
+  };
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // MATCHING (pure)
 // ═══════════════════════════════════════════════════════════════════════
@@ -471,7 +521,7 @@ export function listingRow(m: ListingMatch, now: Date): ListingRow {
     source_url: e.sourceUrl,
     source_id: `${e.exchange}:${e.ticker}`,
     evidence: m.evidence.slice(0, 500),
-    metadata: { name_en: e.nameEn, name_local: e.nameLocal, website: e.website },
+    metadata: { name_en: e.nameEn, name_local: e.nameLocal, website: e.website, ...(e.extra ?? {}) },
     last_seen_at: now.toISOString(),
   };
 }
@@ -502,12 +552,72 @@ async function fetchSse(): Promise<ListingEntry[]> {
   return out;
 }
 
+async function fetchDartCorpCodes(key: string): Promise<ListingEntry[]> {
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await (await getOk(`${DART_CORPCODE_URL}?crtfc_key=${encodeURIComponent(key)}`)).arrayBuffer());
+  } catch (e) {
+    throw new Error((e instanceof Error ? e.message : String(e)).split(key).join('***').split(encodeURIComponent(key)).join('***'));
+  }
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes);
+  } catch {
+    // An error answer (bad key, quota) is a small XML/JSON body, not a zip; never echo the key.
+    throw new Error(`DART corpCode: not a zip (${strFromU8(bytes.slice(0, 160)).replace(/\s+/g, ' ')})`);
+  }
+  const name = Object.keys(files).find(k => /corpcode\.xml$/i.test(k));
+  if (!name) throw new Error('DART corpCode: CORPCODE.xml missing');
+  return parseDartCorpCodeXml(strFromU8(files[name]));
+}
+
+const DART_MIN_INTERVAL_MS = 400;
+
+/**
+ * Confirm every DART-sourced KRX match is a listed company (company.json corp_cls Y/K/N) and
+ * fill market and website. A filer that is not listed or does not answer is dropped. Returns
+ * the kept matches; `checked` counts company.json calls.
+ */
+export async function confirmDartListings(matches: ListingMatch[], key: string | undefined, max = 400): Promise<{ kept: ListingMatch[]; dropped: number; checked: number; errors: string[] }> {
+  const out = { kept: [] as ListingMatch[], dropped: 0, checked: 0, errors: [] as string[] };
+  const byCorp = new Map<string, ReturnType<typeof parseDartCompanyJson>>();
+  for (const m of matches) {
+    const corp = m.entry.extra?.dart_corp_code;
+    if (typeof corp !== 'string') { out.kept.push(m); continue; }
+    if (!key) { out.dropped++; continue; }
+    if (!byCorp.has(corp)) {
+      if (out.checked >= max) { out.dropped++; continue; }
+      out.checked++;
+      await new Promise(r => setTimeout(r, DART_MIN_INTERVAL_MS));
+      try {
+        const res = await getOk(`${DART_COMPANY_URL}?crtfc_key=${encodeURIComponent(key)}&corp_code=${corp}`, { timeoutMs: 20_000 });
+        byCorp.set(corp, parseDartCompanyJson(await res.json()));
+      } catch (e) {
+        byCorp.set(corp, null);
+        if (out.errors.length < 5) out.errors.push(`DART company.json ${corp}: ${e instanceof Error ? e.message.split(key).join('***').split(encodeURIComponent(key)).join('***').slice(0, 120) : String(e)}`);
+      }
+    }
+    const info = byCorp.get(corp);
+    if (!info) { out.dropped++; continue; }
+    out.kept.push({
+      ...m,
+      entry: { ...m.entry, market: info.market, website: info.website, nameEn: m.entry.nameEn ?? info.nameEn },
+      evidence: `${m.evidence}; DART company.json corp_code ${corp}: ${info.market}`,
+    });
+  }
+  return out;
+}
+
 export async function fetchListingSource(key: ListingSourceKey): Promise<ListingEntry[]> {
   switch (key) {
     case 'SSE': return fetchSse();
     case 'SZSE': return parseSzseRows(readXlsxRows(new Uint8Array(await (await getOk(LISTING_SOURCES.SZSE)).arrayBuffer())));
     case 'JPX': return parseJpxRows(readXlsxRows(new Uint8Array(await (await getOk(LISTING_SOURCES.JPX)).arrayBuffer())));
-    case 'KRX': return parseKrxHtml(new TextDecoder('euc-kr').decode(await (await getOk(LISTING_SOURCES.KRX)).arrayBuffer()));
+    case 'KRX': {
+      const key = process.env.DART_API_KEY;
+      if (key) return fetchDartCorpCodes(key);
+      return parseKrxHtml(new TextDecoder('euc-kr').decode(await (await getOk(LISTING_SOURCES.KRX)).arrayBuffer()));
+    }
     case 'TWSE': return parseTwseJson(await (await getOk(LISTING_SOURCES.TWSE)).json());
     case 'TPEX': return parseTpexJson(await (await getOk(LISTING_SOURCES.TPEX)).json());
     case 'ASX': return parseAsxCsv(await (await getOk(LISTING_SOURCES.ASX)).text());
@@ -546,6 +656,8 @@ export interface ListingsRunResult {
   deleted: number;
   errors: string[];
   sample: Array<{ company: string; exchange: string; ticker: string; listed: string; method: string }>;
+  /** DART company.json confirmations of KRX matches (calls made, matches dropped as not listed). */
+  dart?: { checked: number; dropped: number };
 }
 
 export async function runListings(supabase: SupabaseClient, opts: { dryRun?: boolean; only?: ListingSourceKey[]; now?: Date } = {}): Promise<ListingsRunResult> {
@@ -570,7 +682,12 @@ export async function runListings(supabase: SupabaseClient, opts: { dryRun?: boo
 
   const subjects = await loadMatchSubjects(supabase);
   r.subjects = subjects.length;
-  const { matches, ambiguousIssuers } = matchListings(subjects, entries);
+  const matched = matchListings(subjects, entries);
+  const ambiguousIssuers = matched.ambiguousIssuers;
+  const dart = await confirmDartListings(matched.matches, process.env.DART_API_KEY);
+  const matches = dart.kept;
+  if (dart.checked || dart.dropped) r.dart = { checked: dart.checked, dropped: dart.dropped };
+  r.errors.push(...dart.errors);
   r.matches = matches.length;
   r.ambiguousIssuers = ambiguousIssuers;
   r.companies = new Set(matches.map(m => m.companyId)).size;
