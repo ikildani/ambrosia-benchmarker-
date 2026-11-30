@@ -121,7 +121,8 @@ export type FeatureName =
   | 'mod_vaccine'
   | 'mod_mrna'
   | 'mod_radiopharm'
-  | CandidateFeatureName;
+  | CandidateFeatureName
+  | ActivityFeatureName;
 
 /**
  * Company-signal features (migration 189). Computed point-in-time into every vector and stored
@@ -136,6 +137,21 @@ export type CandidateFeatureName =
   | 'listed_public'
   | 'licensing_or_review_12m'
   | 'distress_12m';
+
+/**
+ * v7 company-activity features (migration 198 grants; company_intent_signals rows with
+ * source_type 'deal_record'). Point-in-time on a genuine public event date: NIH award date
+ * (awarded_at) and deal announcement date (observed_at = deals.announced_date for 5,000+ of
+ * 5,009 rows checked Nov 30 2026). Undated sources (company_listings: listed_at null for 1,590
+ * of 1,816 rows) are deliberately not used: an undated listing is today's state, a leak.
+ */
+export type ActivityFeatureName =
+  | 'sbir_awards_36m'
+  | 'log_sbir_usd_36m'
+  | 'in_licensing_36m'
+  | 'acquirer_36m'
+  | 'months_since_last_out_license'
+  | 'acquired_before';
 
 export interface FeatureSpec {
   name: FeatureName;
@@ -230,6 +246,17 @@ export const CANDIDATE_FEATURE_SPECS: readonly (FeatureSpec & { name: CandidateF
 ] as const);
 
 export const CANDIDATE_FEATURE_NAMES: readonly CandidateFeatureName[] = CANDIDATE_FEATURE_SPECS.map(s => s.name);
+
+export const ACTIVITY_FEATURE_SPECS: readonly (FeatureSpec & { name: ActivityFeatureName })[] = Object.freeze([
+  { name: 'sbir_awards_36m', label: 'NIH SBIR/STTR awards (36 months)', description: 'NIH SBIR and STTR awards to the company with an award date in the 36 months before the snapshot date (NIH RePORTER, exact-name match).', sources: ['company_grants'], sign: 0, unit: 'count' },
+  { name: 'log_sbir_usd_36m', label: 'NIH SBIR/STTR dollars (log)', description: 'ln(1 + USD millions) of those awards.', sources: ['company_grants'], sign: 0, unit: 'log USD m' },
+  { name: 'in_licensing_36m', label: 'In-licensing deals (36 months)', description: 'Deals in which the company was the licensee, announced in the 36 months before the snapshot date.', sources: ['company_intent_signals'], sign: 0, unit: 'count' },
+  { name: 'acquirer_36m', label: 'Acquisitions made (36 months)', description: 'Acquisitions in which the company was the buyer, announced in the 36 months before the snapshot date.', sources: ['company_intent_signals'], sign: 0, unit: 'count' },
+  { name: 'months_since_last_out_license', label: 'Months since last out-license', description: 'Months since the company last licensed an asset out (deal record announced on or before the snapshot date), capped at 60. Null when none on record.', sources: ['company_intent_signals'], sign: 0, unit: 'months' },
+  { name: 'acquired_before', label: 'Company was acquired', description: '1 when an acquisition of the company was announced on or before the snapshot date.', sources: ['company_intent_signals'], sign: 0, unit: 'flag' },
+] as const);
+
+export const ACTIVITY_FEATURE_NAMES: readonly ActivityFeatureName[] = ACTIVITY_FEATURE_SPECS.map(s => s.name);
 
 /**
  * Vector features the v5 model may not use (Nov 2026 audit, measured on the 2022-2025 snapshots):
@@ -354,6 +381,21 @@ export interface FinancingEventFeatureRow {
   evidence?: string | null;
 }
 
+/** NIH SBIR/STTR award (company_grants, migration 198). */
+export interface GrantFeatureRow {
+  program: string | null;
+  awarded_at: string | null;
+  award_amount_usd?: number | string | null;
+  source_url?: string | null;
+}
+
+/** Deal-derived company signal (company_intent_signals, source_type 'deal_record'). */
+export interface DealRecordRow {
+  signal_type: string;
+  observed_at: string;
+  source_url?: string | null;
+}
+
 /** Listing identifiers from companies (migration 189 columns; undated except sec_last_10k_at). */
 export interface CompanyListingRow {
   hkex_stock_code?: string | null;
@@ -406,6 +448,10 @@ export interface FeatureBundle {
   financingEvents?: FinancingEventFeatureRow[];
   /** Listing identifiers of the owning company; candidate features only. */
   listing?: CompanyListingRow | null;
+  /** NIH SBIR/STTR awards (v7 activity features; undefined = not loaded → features null). */
+  grants?: GrantFeatureRow[];
+  /** Deal-derived company signals (v7 activity features; undefined = not loaded → features null). */
+  dealRecords?: DealRecordRow[];
   /** table → error; features that read a failed table are null. */
   sourceErrors: Record<string, string>;
 }
@@ -895,6 +941,7 @@ export function buildFeatureVector(bundle: FeatureBundle, asOf: Date): FeatureVe
   }
 
   Object.assign(values, buildCandidateFeatures(bundle, asOf, values, addEvidence));
+  Object.assign(values, buildActivityFeatures(bundle, asOf, addEvidence));
 
   // Completeness counts evidence features only; the v4 transforms and indicators are always present.
   let present = 0;
@@ -993,6 +1040,66 @@ export function buildCandidateFeatures(
   return out;
 }
 
+const SBIR_PROGRAMS = new Set(['nih_sbir', 'nih_sttr']);
+
+/**
+ * v7 company-activity features. Pure and point-in-time: a grant counts from its award date, a
+ * deal record from the deal's announcement date; rows without a date never count. A source
+ * that was not loaded (undefined) or failed yields nulls, never zeros.
+ */
+export function buildActivityFeatures(
+  bundle: Pick<FeatureBundle, 'grants' | 'dealRecords' | 'sourceErrors'>,
+  asOf: Date,
+  addEvidence: (name: FeatureName, item: FeatureEvidence) => void = () => {},
+): Record<ActivityFeatureName, number | null> {
+  const asOfMs = asOf.getTime();
+  const failed = new Set(Object.keys(bundle.sourceErrors ?? {}));
+  const out = {} as Record<ActivityFeatureName, number | null>;
+  const since36 = monthsAgoMs(asOf, 36);
+
+  if (failed.has('company_grants') || bundle.grants === undefined) {
+    out.sbir_awards_36m = null; out.log_sbir_usd_36m = null;
+  } else {
+    let n = 0;
+    let usd = 0;
+    let latest: GrantFeatureRow | null = null;
+    for (const g of bundle.grants) {
+      if (!SBIR_PROGRAMS.has((g.program ?? '').toLowerCase())) continue;
+      const t = parseDate(g.awarded_at);
+      if (t === null || t > asOfMs || t < since36) continue;
+      n++;
+      usd += Number(g.award_amount_usd) > 0 ? Number(g.award_amount_usd) : 0;
+      if (!latest || (g.awarded_at ?? '') > (latest.awarded_at ?? '')) latest = g;
+    }
+    out.sbir_awards_36m = n;
+    out.log_sbir_usd_36m = round2(Math.log1p(usd / 1e6));
+    if (latest) addEvidence('sbir_awards_36m', { source: 'company_grants', source_url: latest.source_url ?? null, date: latest.awarded_at, text: `${n} NIH SBIR/STTR award${n === 1 ? '' : 's'} in 36 months` });
+  }
+
+  if (failed.has('company_intent_signals') || bundle.dealRecords === undefined) {
+    out.in_licensing_36m = null; out.acquirer_36m = null; out.months_since_last_out_license = null; out.acquired_before = null;
+  } else {
+    let inLic = 0;
+    let acq = 0;
+    let acquired = 0;
+    let lastOut: number | null = null;
+    for (const r of bundle.dealRecords) {
+      const t = parseDate(r.observed_at);
+      if (t === null || t > asOfMs) continue;
+      const type = (r.signal_type || '').toLowerCase();
+      if (type === 'acquired') acquired = 1;
+      else if (type === 'out_licensing_deal') { if (lastOut === null || t > lastOut) lastOut = t; }
+      else if (t >= since36 && type === 'in_licensing_deal') inLic++;
+      else if (t >= since36 && type === 'acquirer') acq++;
+    }
+    out.in_licensing_36m = inLic;
+    out.acquirer_36m = acq;
+    out.acquired_before = acquired;
+    out.months_since_last_out_license = lastOut === null ? null : round2(clamp(monthsBetween(lastOut, asOfMs), 0, 60));
+  }
+  return out;
+}
+
 /** Vector values in FEATURE_NAMES order (for the model). */
 export function vectorToRow(v: FeatureVector): (number | null)[] {
   return FEATURE_NAMES.map(name => v.values[name] ?? null);
@@ -1019,6 +1126,13 @@ export interface FetchBundleOptions {
   terminationCache?: Map<string, { rows: TrialRow[]; error?: string }>;
   /** Per-wave row caps. */
   maxRowsPerTable?: number;
+  /**
+   * Read the v7 activity sources (company_grants, deal-record intent rows). Off by default: they
+   * are not model inputs (the v7 candidate failed the bootstrap gate, Nov 30 2026), so the daily
+   * scorer skips the two extra reads; the backtest snapshot phase turns them on so the next
+   * rebuild stores them for future candidates.
+   */
+  includeActivity?: boolean;
 }
 
 export interface FetchBundlesResult {
@@ -1182,6 +1296,28 @@ export async function fetchFeatureBundles(
     if (!li.error) {
       const byId = new Map(li.rows.map(r => [r.id, r] as const));
       for (const a of allAssets) if (a.company_id) bundles.get(a.id)!.listing = byId.get(a.company_id) ?? null;
+    }
+
+    // v7 activity sources (migration 198 grants; deal-derived intent rows). Paged, so a wave's
+    // rows are never truncated at the PostgREST row cap; a failure nulls only these features.
+    if (opts.includeActivity) {
+      const [gr, dr] = await Promise.all([
+        readPaged<GrantFeatureRow & { company_id: string }>((from, to) => supabase.from('company_grants')
+          .select('company_id, program, awarded_at, award_amount_usd, source_url')
+          .in('company_id', companyIds).not('awarded_at', 'is', null).lte('awarded_at', asOfDay)
+          .order('awarded_at', { ascending: false }).range(from, to), maxRows),
+        readPaged<DealRecordRow & { company_id: string }>((from, to) => supabase.from('company_intent_signals')
+          .select('company_id, signal_type, observed_at, source_url')
+          .eq('source_type', 'deal_record').in('company_id', companyIds).lte('observed_at', asOfIso)
+          .order('observed_at', { ascending: false }).range(from, to), maxRows),
+      ]);
+      for (const a of allAssets) {
+        const b = bundles.get(a.id)!;
+        if (gr.error) b.sourceErrors.company_grants = gr.error; else if (a.company_id) b.grants = [];
+        if (dr.error) b.sourceErrors.company_intent_signals_deal_record = dr.error; else if (a.company_id) b.dealRecords = [];
+      }
+      if (!gr.error) for (const row of gr.rows) { const g = idToGroup.get(row.company_id); if (g) for (const a of g.assets) bundles.get(a.id)!.grants!.push(row); }
+      if (!dr.error) for (const row of dr.rows) { const g = idToGroup.get(row.company_id); if (g) for (const a of g.assets) bundles.get(a.id)!.dealRecords!.push(row); }
     }
   }
 
