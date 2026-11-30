@@ -57,6 +57,7 @@ import type {
 } from '@/lib/calculations';
 import {
   calculateDealTerms, phaseOptions, dealTypeOptions, acquisitionScopeOptions, type AcquisitionScope,
+  counterpartyTierOptions, licensorInChinaOptions,
   modalityOptions, neurologyModalityOptions, immunologyModalityOptions,
   metabolicModalityOptions, cardiovascularModalityOptions, infectiousDiseaseModalityOptions,
   ophthalmologyModalityOptions, womensHealthModalityOptions, rareDiseaseModalityOptions,
@@ -664,6 +665,20 @@ export default function Calculator({ tier = 'free', onUpgrade }: CalculatorProps
                     placeholder="Whole company or single asset"
                   />
                 )}
+                <CustomSelect
+                  label={state.dealType === 'acquisition' ? 'Likely acquirer' : 'Likely licensee'}
+                  value={state.counterpartyTier}
+                  onChange={(v) => { trackParameterChange('counterpartyTier', state.counterpartyTier, v); actions.setCounterpartyTier(v as typeof state.counterpartyTier); }}
+                  options={counterpartyTierOptions}
+                  placeholder="Not sure yet"
+                />
+                <CustomSelect
+                  label="Licensor based in China?"
+                  value={state.licensorInChina}
+                  onChange={(v) => { trackParameterChange('licensorInChina', state.licensorInChina, v); actions.setLicensorInChina(v as typeof state.licensorInChina); }}
+                  options={licensorInChinaOptions}
+                  placeholder="Not sure"
+                />
               </div>
 
               {/* Calculate button */}
@@ -864,6 +879,23 @@ export default function Calculator({ tier = 'free', onUpgrade }: CalculatorProps
                           deliveryRoute={state.deliveryRoute}
                           onDeliveryRouteChange={(newValue) => { actions.setDeliveryRoute(newValue); }}
                         />
+                        {/* Deal context for the deal-term benchmark (counterparty tier moves upfronts most). */}
+                        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                          <CustomSelect
+                            label={state.dealType === 'acquisition' ? 'Likely acquirer' : 'Likely licensee'}
+                            value={state.counterpartyTier}
+                            onChange={(v) => { trackParameterChange('counterpartyTier', state.counterpartyTier, v); actions.setCounterpartyTier(v as typeof state.counterpartyTier); }}
+                            options={counterpartyTierOptions}
+                            placeholder="Not sure yet"
+                          />
+                          <CustomSelect
+                            label="Licensor based in China?"
+                            value={state.licensorInChina}
+                            onChange={(v) => { trackParameterChange('licensorInChina', state.licensorInChina, v); actions.setLicensorInChina(v as typeof state.licensorInChina); }}
+                            options={licensorInChinaOptions}
+                            placeholder="Not sure"
+                          />
+                        </div>
                         {/* R23 (2026-04-13): BD-facing peak sales override. Renders only when
                             indication is selected so users see the engine default to compare against. */}
                         {state.indication && (

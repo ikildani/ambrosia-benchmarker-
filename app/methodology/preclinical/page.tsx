@@ -302,7 +302,7 @@ export default async function PreclinicalMethodologyPage() {
           <li>Confirmed early-stage deals awaiting a corrected upfront, total, date, stage or asset name are being brought into the pool with the corrected figures and a citation, early-stage rows first (from Sep 25 2026).</li>
           <li>Ingestion now asks specifically for preclinical and discovery deals with disclosed upfronts, 2019 onward, across every therapeutic area, and SEC full-text search includes research-collaboration, discovery-collaboration and option-to-license agreements.</li>
           <li>The calibration tables refresh weekly; when an area reaches five verified preclinical deals its baseline switches from the static table to the live one, and the results page says so.</li>
-          <li>The deal-terms backtest now runs on the first of every month and lands as a reviewed update; a time-based holdout is the next methodology item.</li>
+          <li>The calculator&rsquo;s headline now comes from a deal-term benchmark model with a published time-based holdout on <Link href="/accuracy" className="text-cyan-400 hover:text-cyan-300">/accuracy</Link>. Preclinical is its weakest stage: upfronts signed in 2025&ndash;2026 ran well above the earlier trend, and the model fitted on earlier deals priced them low.</li>
         </ul>
         <p className="mt-8 text-sm text-slate-500">
           Questions about any figure on this page go through the{' '}

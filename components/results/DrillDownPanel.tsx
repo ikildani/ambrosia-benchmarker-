@@ -58,7 +58,7 @@ function DrillDownPanelInner({
           <div className="rounded-lg border border-neutral-200 dark:border-slate-700/60 bg-neutral-50 dark:bg-slate-800/40 px-3 py-2.5 text-sm space-y-1">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="text-neutral-600 dark:text-slate-300">
-                {PHASE_LABEL[data.baseline.phase] ?? data.baseline.phase} {TA_LABEL[data.baseline.therapeuticArea] ?? data.baseline.therapeuticArea} baseline
+                {PHASE_LABEL[data.baseline.phase] ?? data.baseline.phase} {TA_LABEL[data.baseline.therapeuticArea] ?? data.baseline.therapeuticArea} {data.baseline.method === 'deal-term-model' ? 'comparable-deal median' : 'baseline'}
               </span>
               <span className="font-mono text-neutral-800 dark:text-slate-100">
                 {formatCurrency(data.baseline.totalValueMedian)} total · {formatCurrency(data.baseline.upfrontMedian)} upfront · {data.baseline.royaltyBase}–{data.baseline.royaltyMax}% royalty
@@ -66,14 +66,20 @@ function DrillDownPanelInner({
             </div>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-neutral-500 dark:text-slate-400">
               <span>
-                {data.baseline.source === 'calibrated' && data.baseline.sampleSize
+                {data.baseline.method === 'deal-term-model'
+                  ? `Benchmark model for this stage, area, modality, deal type and territory; ${data.baseline.sampleSize ?? 0} comparable deals at this stage in this area${data.baseline.calibratedAt ? `, fitted ${new Date(data.baseline.calibratedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
+                  : data.baseline.source === 'calibrated' && data.baseline.sampleSize
                   ? `Median of ${data.baseline.sampleSize} disclosed deals${data.baseline.calibratedAt ? `, calibrated ${new Date(data.baseline.calibratedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
                   : 'Curated static baseline (calibration overlay not loaded)'}
               </span>
               <span className="font-mono">
-                × {data.baseline.effectiveMultiplier.toFixed(2)} modifiers
-                {data.baseline.dealTypeMultiplier !== 1 ? ` × ${data.baseline.dealTypeMultiplier.toFixed(2)} deal type` : ''}
-                {' '}± {data.baseline.rangeWidthPercent}% band
+                {data.baseline.method === 'deal-term-model'
+                  ? <>× {data.baseline.effectiveMultiplier.toFixed(2)} asset-specific adjustment · 10th–90th percentile band</>
+                  : <>
+                      × {data.baseline.effectiveMultiplier.toFixed(2)} modifiers
+                      {data.baseline.dealTypeMultiplier !== 1 ? ` × ${data.baseline.dealTypeMultiplier.toFixed(2)} deal type` : ''}
+                      {' '}± {data.baseline.rangeWidthPercent}% band
+                    </>}
               </span>
             </div>
           </div>

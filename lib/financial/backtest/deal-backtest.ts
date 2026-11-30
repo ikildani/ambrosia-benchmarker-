@@ -1598,3 +1598,20 @@ export function runDealBacktest(): BacktestReport {
     },
   };
 }
+
+/**
+ * Score one deal from outside the curated corpus exactly as the corpus backtest does (same input mapping, harness
+ * layers and corridor clamp against `trainPool`). Used by the out-of-sample deal-term benchmark
+ * (lib/valuation/benchmark-adapters.ts) to measure the rNPV engine on `deals_verified` deals.
+ */
+export function scoreExternalDeal(
+  deal: ExtendedComparableDeal,
+  trainPool: DealBacktestCase[] = [],
+): DealBacktestResult {
+  return scoreCase(dealToCase(deal), trainPool);
+}
+
+/** The backtest case for an external deal (peak-sales lookup, territory scaling, canonical modality). */
+export function externalDealToCase(deal: ExtendedComparableDeal): DealBacktestCase {
+  return dealToCase(deal);
+}

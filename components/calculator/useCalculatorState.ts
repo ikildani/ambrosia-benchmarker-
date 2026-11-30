@@ -66,6 +66,9 @@ export interface CalculatorFormState {
   dealType: DealType | '';
   reformulationSubType: ReformulationSubType;
   acquisitionScope: AcquisitionScope;
+  /** Deal context for the deal-term benchmark: likely counterparty and licensor origin ('unknown' = not sure). */
+  counterpartyTier: 'unknown' | 'top20' | 'other';
+  licensorInChina: 'unknown' | 'yes' | 'no';
   modality: Modality | '';
   indication: Indication | '';
   territory: Territory;
@@ -161,6 +164,8 @@ export const INITIAL_STATE: CalculatorFormState = {
   dealType: '',       // Not yet selected — user must choose
   reformulationSubType: 'route_change', // Default sub-type; only used when dealType === 'reformulation'
   acquisitionScope: 'company', // Only used when dealType === 'acquisition'
+  counterpartyTier: 'unknown',
+  licensorInChina: 'unknown',
   modality: '',       // Not yet selected — user must choose
   indication: '',     // Not yet selected — user must choose
   territory: 'global',
@@ -471,6 +476,8 @@ export interface CalculatorActions {
   setDealType: (v: DealType) => void;
   setReformulationSubType: (v: ReformulationSubType) => void;
   setAcquisitionScope: (v: AcquisitionScope) => void;
+  setCounterpartyTier: (v: CalculatorFormState['counterpartyTier']) => void;
+  setLicensorInChina: (v: CalculatorFormState['licensorInChina']) => void;
   setModality: (v: Modality) => void;
   setIndication: (v: Indication) => void;
   setTerritory: (v: Territory) => void;
@@ -550,7 +557,7 @@ const STORAGE_KEY = 'calculator-form-state';
 
 /** Fields to persist — excludes UI-only state. */
 const FORM_FIELDS: (keyof CalculatorFormState)[] = [
-  'therapeuticArea', 'phase', 'dealType', 'reformulationSubType', 'acquisitionScope', 'modality', 'indication', 'territory',
+  'therapeuticArea', 'phase', 'dealType', 'reformulationSubType', 'acquisitionScope', 'counterpartyTier', 'licensorInChina', 'modality', 'indication', 'territory',
   'biomarker', 'lineOfTherapy', 'treatmentApproach', 'combinationPotential',
   'competitivePosition', 'dataQuality', 'regulatoryDesignations',
   'bbbPenetration', 'diseaseProgression', 'biomarkerValidation',
@@ -632,6 +639,8 @@ export function useCalculatorState(): [CalculatorFormState, CalculatorActions, b
     setDealType: (v) => dispatch({ type: 'SET_FIELD', field: 'dealType', value: v }),
     setReformulationSubType: (v) => dispatch({ type: 'SET_FIELD', field: 'reformulationSubType', value: v }),
     setAcquisitionScope: (v) => dispatch({ type: 'SET_FIELD', field: 'acquisitionScope', value: v }),
+    setCounterpartyTier: (v) => dispatch({ type: 'SET_FIELD', field: 'counterpartyTier', value: v }),
+    setLicensorInChina: (v) => dispatch({ type: 'SET_FIELD', field: 'licensorInChina', value: v }),
     setModality: (v) => dispatch({ type: 'SET_FIELD', field: 'modality', value: v }),
     setIndication: (v) => dispatch({ type: 'SET_FIELD', field: 'indication', value: v }),
     setTerritory: (v) => dispatch({ type: 'SET_FIELD', field: 'territory', value: v }),

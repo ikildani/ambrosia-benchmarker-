@@ -12,7 +12,7 @@
 import benchmarksData from '@/data/benchmarks.json';
 import { LIVE_DEAL_COUNT } from '@/lib/config/constants';
 
-const ENGINE_VERSION = '5.1.0';
+const ENGINE_VERSION = '6.0.0'; // 6.0.0 (Nov 2026): headline upfront / total from the deal-term benchmark model
 
 export function computeCalculationFingerprint(inputs: Record<string, unknown>): string {
   const canonical = JSON.stringify(inputs, Object.keys(inputs).sort());

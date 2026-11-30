@@ -7,17 +7,21 @@ export interface GuardrailWarning {
   suggestedAction?: string;
 }
 
-// Phase-appropriate total deal value bounds ($M)
+// Phase-appropriate total deal value bounds ($M) for the headline median. Measured Nov 2026 on the primary-sourced
+// deals in data/backtest/valuation-benchmark-fixture.json (all deal types, 2017+): min ~ 5th percentile, max ~ 99th
+// percentile of disclosed total deal values at that stage (n = 174 discovery, 312 preclinical, 160 phase 1,
+// 176 phase 2, 230 phase 3, 251 approved). Phase 1/2, 2/3 and NDA-filed are interpolated from their neighbors.
+// The previous hand-set bounds flagged typical deals (the median discovery license is ~$890M in biobucks).
 const PHASE_VALUE_BOUNDS: Record<Phase, { min: number; max: number }> = {
-  discovery:   { min: 5,    max: 200 },
-  preclinical: { min: 15,   max: 800 },
-  phase1:      { min: 30,   max: 2000 },
-  phase1_2:    { min: 50,   max: 3000 },
-  phase2:      { min: 100,  max: 8000 },
-  phase2_3:    { min: 200,  max: 12000 },
-  phase3:      { min: 500,  max: 25000 },
-  nda_filed:   { min: 1000, max: 35000 },
-  approved:    { min: 2000, max: 80000 },
+  discovery:   { min: 40, max: 9000 },
+  preclinical: { min: 3,  max: 4500 },
+  phase1:      { min: 20, max: 6000 },
+  phase1_2:    { min: 15, max: 8000 },
+  phase2:      { min: 10, max: 10000 },
+  phase2_3:    { min: 15, max: 11000 },
+  phase3:      { min: 20, max: 12000 },
+  nda_filed:   { min: 20, max: 25000 },
+  approved:    { min: 4,  max: 41000 },
 };
 
 export function validateCalculationOutput(
@@ -32,7 +36,7 @@ export function validateCalculationOutput(
   checkPhaseBounds(warnings, terms.totalDealValue.median, input.phase);
 
   // ── 2. Upfront Ratio Sanity ──
-  checkUpfrontRatio(warnings, terms, dealType);
+  checkUpfrontRatio(warnings, terms, dealType, input);
 
   // ── 3. Milestone Sanity ──
   checkMilestones(warnings, terms, dealType);
@@ -76,7 +80,8 @@ function checkPhaseBounds(
 function checkUpfrontRatio(
   warnings: GuardrailWarning[],
   terms: CalculationResult['terms'],
-  dealType: DealType
+  dealType: DealType,
+  input: CalculationInput,
 ): void {
   const upfrontMedian = terms.upfront.median;
   const totalMedian = terms.totalDealValue.median;
@@ -96,12 +101,13 @@ function checkUpfrontRatio(
 
   const upfrontPct = (upfrontMedian / totalMedian) * 100;
 
-  // General bounds
-  if (upfrontPct < 3) {
+  // General bounds. About 1 in 10 disclosed discovery / preclinical licenses pays under ~1.1% upfront (fixture,
+  // Nov 2026), so only flag below 1%.
+  if (upfrontPct < 1) {
     warnings.push({
       severity: 'warning',
       field: 'upfront',
-      message: `Upfront is only ${upfrontPct.toFixed(1)}% of total deal value. Deals below 3% upfront are extremely uncommon.`,
+      message: `Upfront is only ${upfrontPct.toFixed(1)}% of total deal value. Fewer than 1 in 10 disclosed licenses pay below 1% upfront.`,
       suggestedAction: 'Consider whether the deal type and phase are correctly specified.',
     });
   } else if (upfrontPct > 98) {
@@ -112,8 +118,9 @@ function checkUpfrontRatio(
     });
   }
 
-  // Acquisition-specific: upfront should be >50%
-  if (dealType === 'acquisition' && upfrontPct < 50) {
+  // Acquisition-specific: upfront should be >50% for company buyouts (median 84% of disclosed totals). Single-asset
+  // purchases are paid like licenses (median 41%), so they are not flagged.
+  if (dealType === 'acquisition' && input.acquisitionScope !== 'asset' && upfrontPct < 50) {
     warnings.push({
       severity: 'warning',
       field: 'upfront',

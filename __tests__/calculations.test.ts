@@ -1,5 +1,10 @@
+// This suite tests the multiplier engine (calculateLegacyDealTerms): baselines, dampened multipliers, deal-type
+// factors and royalty tiers. That engine still drives the asset-specific adjustments; the headline upfront / total
+// now come from the deal-term benchmark model, tested in __tests__/lib/deal-term-model.test.ts and validated out of
+// sample by scripts/valuation-benchmark.ts. Several hand-set ranges below (e.g. approved upfront > $500M) do not
+// hold in the primary-sourced deal data; they document the multiplier engine's design, not the market.
 import {
-  calculateDealTerms,
+  calculateLegacyDealTerms as calculateDealTerms,
   formatCurrency,
   formatRange,
   CalculationInput,

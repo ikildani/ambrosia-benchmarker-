@@ -496,6 +496,19 @@ export function ResultsSkeleton() {
   );
 }
 
+function DealTermBasis({ benchmark }: { benchmark: NonNullable<CalculationResult['dealTermBenchmark']> }) {
+  const c = benchmark.comparableDeals;
+  const conf = benchmark.confidence === 'high' ? 'High' : benchmark.confidence === 'medium' ? 'Medium' : 'Low';
+  return (
+    <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+      Ranges are the 10th to 90th percentile of comparable primary-sourced deals: {c.sameStageAndArea} at this stage in
+      this area, {c.sameStage} at this stage overall. Confidence: <span className="font-medium text-slate-700 dark:text-slate-200">{conf}</span>.
+      {benchmark.inputsUsed.counterpartyTier === 'unknown' && ' Choosing the likely licensee narrows the estimate most.'}
+      {' '}<a href="/accuracy" className="underline hover:text-teal-500">How accurate is this?</a>
+    </p>
+  );
+}
+
 export default function Results({ result, tier = 'free', onUpgrade, onBuyReport, reportId, userId, userEmail, inputs, fullInputs, onApplyNewInputs, onPartnerMatchesLoaded }: ResultsProps) {
   const { terms, tieredRoyalties, dealRecommendation, negotiationInsight, modifiers, labels, dealTypeLabels, drillDown } = result;
   const isPro = tier === 'pro' || tier === 'portfolio';
@@ -1602,6 +1615,11 @@ export default function Results({ result, tier = 'free', onUpgrade, onBuyReport,
               </div>
             </div>
           </div>
+        )}
+
+        {/* Deal-term benchmark basis: what the headline range is and how many deals stand behind it. */}
+        {result.dealTermBenchmark && (
+          <DealTermBasis benchmark={result.dealTermBenchmark} />
         )}
 
         {/* Deal Terms Grid — visible when email captured or authenticated */}

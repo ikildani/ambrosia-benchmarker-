@@ -82,10 +82,13 @@ export function LiveBacktest({ summary }: { summary: BacktestSummary }) {
   return (
     <section id="live-backtest" className="border-b border-slate-800/60 bg-teal-500/5">
       <div className="mx-auto max-w-6xl px-6 py-12">
-        <h2 className="text-2xl font-semibold text-slate-100">How close the calculator gets to real upfronts</h2>
+        <h2 className="text-2xl font-semibold text-slate-100">Regression check: today&rsquo;s calculator on 2023&ndash;2026 licenses</h2>
         <p className="mt-2 max-w-3xl text-sm text-slate-400">
           We priced {o.n} real licensing deals with the deal-terms calculator and compared each result with the upfront
           the licensee actually paid. Run {formatRunDate(summary.generatedAt)}, on verified deals announced {from} to {to}.
+          The calculator&rsquo;s benchmark model was fitted on a deal set that includes these deals, so this is a
+          consistency check that guards against regressions, not an out-of-sample test; the out-of-sample results are
+          above.
         </p>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
@@ -137,9 +140,9 @@ export function LiveBacktest({ summary }: { summary: BacktestSummary }) {
               than forced into the wrong territory.
             </p>
             <p>
-              <span className="text-slate-200">How each deal is priced.</span> With today&rsquo;s benchmark tables,
-              including the calibration from recent deals, and default values for every factor the deal record does not
-              tell us. The calculator has not been tuned to these deals one by one.
+              <span className="text-slate-200">How each deal is priced.</span> With today&rsquo;s calculator and default
+              values for every factor the deal record does not tell us (the indication is the first one listed for the
+              area). The benchmark model behind it was fitted on all primary-sourced deals, these included.
             </p>
             <p>
               <span className="text-slate-200">What we report.</span> The share of deals the calculator priced within 2×
