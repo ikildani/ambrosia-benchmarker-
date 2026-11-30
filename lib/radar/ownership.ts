@@ -130,6 +130,9 @@ export const CODE_PREFIX_MIN_ORIGINATORS = 2;
  *   code_prefix_match    the asset is a development code in a series that already
  *                        names >= 2 of this company's originator programs; the
  *                        company's own naming beats a foreign drug_master originator
+ *                        unless another family sponsored the drug >= 180 days earlier
+ *                        and holds it as originator (migration 202: an in-licensed drug
+ *                        renamed into the licensee's series)
  *   originator_mismatch  trusted originator is another company but the drug is in
  *                        an experimental arm here: a possible licensee with no deal
  *                        on record, left visible as 'unknown'
@@ -179,7 +182,9 @@ export function deriveOwnership(input: OwnershipInput): OwnershipResult {
     rule = 'marketed_other'; status = 'marketed_other';
   } else if (trustedOriginator && experimental === 0) {
     rule = 'comparator'; status = 'comparator_or_background';
-  } else if (trustedOriginator && seriesOwned) {
+  } else if (trustedOriginator && seriesOwned && !input.laterSponsor) {
+    // migration 202: the series does not win when the trusted originator's side sponsored the drug
+    // >= 180 days earlier (Verastem VS-7375 = GenFleet GFH375, Xenon XEN901 at Neurocrine).
     rule = 'code_prefix_match'; status = 'originator';
   } else if (trustedOriginator) {
     rule = 'originator_mismatch'; status = 'unknown';
