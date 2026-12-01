@@ -1,0 +1,460 @@
+{
+ "latest": {
+  "runAt": "2026-12-01T18:39:08.158Z",
+  "modelVersion": "dtm-1.1+2026-11-30",
+  "fixtureSnapshotAt": "2026-11-30T05:42:10.164Z",
+  "overall": 50.2,
+  "dimensions": [
+   {
+    "dimension": "accuracy",
+    "weight": 0.35,
+    "score": 42.6
+   },
+   {
+    "dimension": "calibration",
+    "weight": 0.2,
+    "score": 73.4
+   },
+   {
+    "dimension": "segments",
+    "weight": 0.2,
+    "score": 32.1
+   },
+   {
+    "dimension": "recency",
+    "weight": 0.1,
+    "score": 75.8
+   },
+   {
+    "dimension": "rnpv",
+    "weight": 0.05,
+    "score": 0.3
+   },
+   {
+    "dimension": "inputs",
+    "weight": 0.1,
+    "score": 65.8
+   }
+  ],
+  "metrics": [
+   {
+    "key": "ts_upfront",
+    "dimension": "accuracy",
+    "label": "Upfront typical miss, 2025-26 deals (deal context given)",
+    "value": 0.9581,
+    "display": "×2.61",
+    "score": 43.7,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "ts_total",
+    "dimension": "accuracy",
+    "label": "Total deal value typical miss, 2025-26 deals (deal context given)",
+    "value": 0.8093,
+    "display": "×2.25",
+    "score": 58.8,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "ts_upfront_calc",
+    "dimension": "accuracy",
+    "label": "Upfront typical miss, 2025-26 deals (counterparty not given)",
+    "value": 1.1963,
+    "display": "×3.31",
+    "score": 19.4,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "ts_total_calc",
+    "dimension": "accuracy",
+    "label": "Total deal value typical miss, 2025-26 deals (counterparty not given)",
+    "value": 0.9646,
+    "display": "×2.62",
+    "score": 43,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "ro_upfront",
+    "dimension": "accuracy",
+    "label": "Upfront typical miss, rolling origin 2021-26",
+    "value": 1.0799,
+    "display": "×2.94",
+    "score": 31.2,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "ro_total",
+    "dimension": "accuracy",
+    "label": "Total deal value typical miss, rolling origin 2021-26",
+    "value": 0.8027,
+    "display": "×2.23",
+    "score": 59.5,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "cal_80",
+    "dimension": "calibration",
+    "label": "P10-P90 coverage, distance from 80%",
+    "value": 0.0079,
+    "display": "0.8 pts",
+    "score": 100,
+    "unmeasured": false,
+    "poor": 0.15,
+    "target": 0.02,
+    "format": "pts"
+   },
+   {
+    "key": "cal_low_tail",
+    "dimension": "calibration",
+    "label": "Below P10, distance from 10%",
+    "value": 0.043,
+    "display": "4.3 pts",
+    "score": 71.3,
+    "unmeasured": false,
+    "poor": 0.1,
+    "target": 0.02,
+    "format": "pts"
+   },
+   {
+    "key": "cal_high_tail",
+    "dimension": "calibration",
+    "label": "Above P90, distance from 10%",
+    "value": 0.0351,
+    "display": "3.5 pts",
+    "score": 81.1,
+    "unmeasured": false,
+    "poor": 0.1,
+    "target": 0.02,
+    "format": "pts"
+   },
+   {
+    "key": "ro_cal_80",
+    "dimension": "calibration",
+    "label": "P10-P90 coverage, rolling origin, distance from 80%",
+    "value": 0.0057,
+    "display": "0.6 pts",
+    "score": 100,
+    "unmeasured": false,
+    "poor": 0.15,
+    "target": 0.02,
+    "format": "pts"
+   },
+   {
+    "key": "sharpness",
+    "dimension": "calibration",
+    "label": "P10-P90 width (median P90 / P10), only when coverage is 72-88%",
+    "value": 4.1679,
+    "display": "×64.58",
+    "score": 14.6,
+    "unmeasured": false,
+    "poor": 4.6052,
+    "target": 1.6094,
+    "format": "logx"
+   },
+   {
+    "key": "seg_preclinical",
+    "dimension": "segments",
+    "label": "Upfront typical miss: Preclinical",
+    "value": 1.3419,
+    "display": "×3.83",
+    "score": 4.5,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "seg_phase1",
+    "dimension": "segments",
+    "label": "Upfront typical miss: Phase 1",
+    "value": 0.9674,
+    "display": "×2.63",
+    "score": 42.7,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "seg_phase2",
+    "dimension": "segments",
+    "label": "Upfront typical miss: Phase 2",
+    "value": 0.6803,
+    "display": "×1.97",
+    "score": 72,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "seg_phase3",
+    "dimension": "segments",
+    "label": "Upfront typical miss: Phase 3",
+    "value": 0.8318,
+    "display": "×2.30",
+    "score": 56.5,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "seg_acquisition",
+    "dimension": "segments",
+    "label": "Upfront typical miss: Acquisitions",
+    "value": 1.3485,
+    "display": "×3.85",
+    "score": 3.9,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "seg_acquisition_noacq",
+    "dimension": "segments",
+    "label": "Upfront typical miss: Acquisitions, acquirer not given",
+    "value": 2.1608,
+    "display": "×8.68",
+    "score": 0,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "seg_china",
+    "dimension": "segments",
+    "label": "Upfront typical miss: China-originated",
+    "value": 1.1102,
+    "display": "×3.03",
+    "score": 28.1,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "seg_platform",
+    "dimension": "segments",
+    "label": "Upfront typical miss: Platform / collaboration",
+    "value": 0.9083,
+    "display": "×2.48",
+    "score": 48.7,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "recent_upfront_bias",
+    "dimension": "recency",
+    "label": "Upfront bias on the latest year (time split)",
+    "value": 0.4537,
+    "display": "36% low",
+    "score": 40.1,
+    "unmeasured": false,
+    "poor": 0.6931,
+    "target": 0.0953,
+    "format": "logx"
+   },
+   {
+    "key": "recent_total_bias",
+    "dimension": "recency",
+    "label": "Total deal value bias on the latest year (time split)",
+    "value": 0.1707,
+    "display": "16% low",
+    "score": 87.4,
+    "unmeasured": false,
+    "poor": 0.6931,
+    "target": 0.0953,
+    "format": "logx"
+   },
+   {
+    "key": "ro_bias",
+    "dimension": "recency",
+    "label": "Bias, each year priced from earlier years (rolling origin)",
+    "value": 0.0939,
+    "display": "9% low",
+    "score": 100,
+    "unmeasured": false,
+    "poor": 0.6931,
+    "target": 0.0953,
+    "format": "logx"
+   },
+   {
+    "key": "rnpv_upfront",
+    "dimension": "rnpv",
+    "label": "rNPV engine upfront typical miss, 2025-26 deals",
+    "value": 1.3835,
+    "display": "×3.99",
+    "score": 0.3,
+    "unmeasured": false,
+    "poor": 1.3863,
+    "target": 0.4055,
+    "format": "missx"
+   },
+   {
+    "key": "input_coverage",
+    "dimension": "inputs",
+    "label": "Primary-sourced deals the calculator can price",
+    "value": 0.796,
+    "display": "79.6%",
+    "score": 65.8,
+    "unmeasured": false,
+    "poor": 0.5,
+    "target": 0.95,
+    "format": "pct"
+   }
+  ],
+  "stats": {
+   "ts_upfront_mdae": 0.9581,
+   "ts_upfront_n": 283,
+   "ts_total_mdae": 0.8093,
+   "ts_total_n": 313,
+   "ts_upfront_calc_mdae": 1.1963,
+   "ts_total_calc_mdae": 0.9646,
+   "ro_upfront_mdae": 1.0799,
+   "ro_upfront_n": 809,
+   "ro_total_mdae": 0.8027,
+   "ro_total_n": 817,
+   "cal_n": 1192,
+   "cal_inside": 0.8079,
+   "cal_below": 0.057,
+   "cal_above": 0.1351,
+   "cal_width": 4.1679,
+   "ro_cal_inside": 0.7943,
+   "ro_cal_below": 0.0895,
+   "ro_cal_above": 0.1162,
+   "seg_preclinical_mdae": 1.3419,
+   "seg_preclinical_n": 70,
+   "seg_phase1_mdae": 0.9674,
+   "seg_phase1_n": 38,
+   "seg_phase2_mdae": 0.6803,
+   "seg_phase2_n": 42,
+   "seg_phase3_mdae": 0.8318,
+   "seg_phase3_n": 58,
+   "seg_acquisition_mdae": 1.3485,
+   "seg_acquisition_n": 84,
+   "seg_acquisition_noacq_mdae": 2.1608,
+   "seg_acquisition_noacq_n": 84,
+   "seg_china_mdae": 1.1102,
+   "seg_china_n": 29,
+   "seg_platform_mdae": 0.9083,
+   "seg_platform_n": 77,
+   "latest_year": 2026,
+   "recent_upfront_bias": -0.4537,
+   "recent_total_bias": -0.1707,
+   "recent_n": 123,
+   "ro_bias": -0.0939,
+   "ts_upfront_bias": -0.2496,
+   "ts_total_bias": -0.1811,
+   "rnpv_upfront_mdae": 1.3835,
+   "rnpv_n": 283,
+   "universe_deals": 1696,
+   "priceable_deals": 1350,
+   "unknown_stage_deals": 163,
+   "other_area_deals": 183
+  },
+  "notes": "after: dtm-1.1 (stage trend chosen on in-window forward splits, recency-weighted conformal calibration)"
+ },
+ "history": [
+  {
+   "runAt": "2026-12-01T18:35:48.164Z",
+   "modelVersion": "dtm-1.0+2026-11-30",
+   "fixtureSnapshotAt": "2026-11-30T05:42:10.164Z",
+   "overall": 46.5,
+   "dimensions": [
+    {
+     "dimension": "accuracy",
+     "weight": 0.35,
+     "score": 37.8
+    },
+    {
+     "dimension": "calibration",
+     "weight": 0.2,
+     "score": 68.9
+    },
+    {
+     "dimension": "segments",
+     "weight": 0.2,
+     "score": 29.5
+    },
+    {
+     "dimension": "recency",
+     "weight": 0.1,
+     "score": 70.2
+    },
+    {
+     "dimension": "rnpv",
+     "weight": 0.05,
+     "score": 0.3
+    },
+    {
+     "dimension": "inputs",
+     "weight": 0.1,
+     "score": 65.8
+    }
+   ],
+   "notes": "before: dtm-1.0 procedure (PR #160), rescored with this harness"
+  },
+  {
+   "runAt": "2026-12-01T18:39:08.158Z",
+   "modelVersion": "dtm-1.1+2026-11-30",
+   "fixtureSnapshotAt": "2026-11-30T05:42:10.164Z",
+   "overall": 50.2,
+   "dimensions": [
+    {
+     "dimension": "accuracy",
+     "weight": 0.35,
+     "score": 42.6
+    },
+    {
+     "dimension": "calibration",
+     "weight": 0.2,
+     "score": 73.4
+    },
+    {
+     "dimension": "segments",
+     "weight": 0.2,
+     "score": 32.1
+    },
+    {
+     "dimension": "recency",
+     "weight": 0.1,
+     "score": 75.8
+    },
+    {
+     "dimension": "rnpv",
+     "weight": 0.05,
+     "score": 0.3
+    },
+    {
+     "dimension": "inputs",
+     "weight": 0.1,
+     "score": 65.8
+    }
+   ],
+   "notes": "after: dtm-1.1 (stage trend chosen on in-window forward splits, recency-weighted conformal calibration)"
+  }
+ ]
+}
