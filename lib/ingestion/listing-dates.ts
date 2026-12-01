@@ -9,12 +9,13 @@
  *                        read with the small reader in ./xls.ts.
  *   NASDAQ / NYSE /      SEC EDGAR submissions of the listing's CIK: the filing date of the first Form
  *   NYSE_AMERICAN / CBOE 8-A12B ("registration of securities on a national securities exchange"),
- *                        filed at or before first trading; dated by the IPO's final prospectus
- *                        (424B4 / 424B1) when one follows within 180 days. Taken only when it is the IPO: no
- *                        periodic report (10-K/10-Q/20-F/40-F) before it (else an uplisting, a debt
+ *                        and the IPO's final prospectus (424B4 / 424B1) within 400 days after it, which
+ *                        dates the listing. Taken only when it is the IPO: no periodic report or Exchange
+ *                        Act registration (10-K/10-Q/20-F/40-F/20FR12B…) before it (else an uplisting, a debt
  *                        registration of an old issuer like Pfizer, or a transfer) and the CIK was not a
- *                        blank-check company then (a SPAC's IPO is not the biotech's listing). Those,
- *                        and issuers listed before EDGAR (1996), stay undated.
+ *                        blank-check company then (a SPAC's IPO is not the biotech's listing). Those, direct
+ *                        listings / de-SPACs without a prospectus, and pre-EDGAR issuers stay undated. A
+ *                        reverse merger keeps the public shell's IPO date (the registrant's listing).
  *   ASX                  ASX company header (asx.api.markitdigital.com, the asx.com.au data service):
  *                        dateListed.
  *
@@ -93,8 +94,10 @@ export interface SecSubmissions {
   filings?: { recent?: SecFilingCols; files?: Array<{ name: string }> };
 }
 
-const PERIODIC = new Set(['10-K', '10-K405', '10-KSB', '10-Q', '10-QSB', '20-F', '40-F']);
-const BLANK_CHECK = /\b(acquisition|blank check|spac|merger corp)\b/i;
+// Periodic reports and Exchange Act registrations: either one before the 8-A12B means already public.
+const PERIODIC = new Set(['10-K', '10-K405', '10-KSB', '10-Q', '10-QSB', '20-F', '40-F', '10-12B', '10-12G', '20FR12B', '20FR12G', '40FR12B', '40FR12G']);
+// SPAC names: "... Acquisition Corp", or a numbered series ("Vickers Vantage Corp. I", "Social Capital Suvretta Holdings Corp. III").
+const BLANK_CHECK = /\b(acquisition|blank check|spac|merger corp)\b|\b(corp|corporation|inc|ltd|limited|co|holdings)\.?,?\s+(i{1,3}|iv|v|vi{1,3}|ix|x)\.?$/i;
 
 /**
  * The IPO listing date from all of a CIK's filings: the first 8-A12B, unless a periodic report
@@ -113,9 +116,10 @@ export function ipoFrom8a12b(cols: SecFilingCols[], formerNames: SecSubmissions[
   }
   const spac = (formerNames ?? []).find(f => BLANK_CHECK.test(f.name ?? '') && (f.to ?? '9999') >= first!.date);
   if (spac) return { rejected: `8-A12B ${first.date} filed as blank-check company "${spac.name}"` };
-  // The 8-A12B is often filed with the S-1, weeks before pricing; the final prospectus (424B4 / 424B1,
-  // filed within two business days of pricing) dates the IPO itself when it follows within 180 days.
-  const limit = new Date(Date.parse(first.date) + 180 * 86_400_000).toISOString().slice(0, 10);
+  // The 8-A12B is often filed with the S-1, weeks or months before pricing; the IPO is dated by the
+  // final prospectus (424B4 / 424B1, filed within two business days of pricing) that follows it within
+  // 400 days. No such prospectus (direct listing, de-SPAC, relisting after a stock merger): undated.
+  const limit = new Date(Date.parse(first.date) + 400 * 86_400_000).toISOString().slice(0, 10);
   let prospectus: { date: string; accession: string } | null = null;
   for (const c of cols) {
     const forms = c.form ?? [];
@@ -125,7 +129,7 @@ export function ipoFrom8a12b(cols: SecFilingCols[], formerNames: SecSubmissions[
       if (!prospectus || d < prospectus.date) prospectus = { date: d, accession: c.accessionNumber?.[i] ?? '' };
     }
   }
-  return prospectus ?? first;
+  return prospectus ?? { rejected: `no final prospectus within 400 days of the first 8-A12B (${first.date})` };
 }
 export interface SecFilingCols { form?: string[]; filingDate?: string[]; accessionNumber?: string[] }
 

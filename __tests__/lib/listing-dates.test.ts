@@ -34,13 +34,17 @@ describe('listing dates (206)', () => {
   });
 
   it('keeps only IPO 8-A12Bs: not after a periodic report, not under a blank-check name', () => {
-    const ipo = { form: ['8-A12B', '10-Q'], filingDate: ['2020-02-06', '2020-05-01'], accessionNumber: ['x', 'y'] };
-    expect(ipoFrom8a12b([ipo])).toEqual({ date: '2020-02-06', accession: 'x' });
+    const ipo = { form: ['8-A12B', '424B4', '10-Q'], filingDate: ['2020-02-03', '2020-02-06', '2020-05-01'], accessionNumber: ['x', 'p', 'y'] };
+    expect(ipoFrom8a12b([ipo])).toEqual({ date: '2020-02-06', accession: 'p' });
+    expect(ipoFrom8a12b([{ form: ['8-A12B'], filingDate: ['2020-02-03'] }])).toEqual({ rejected: expect.stringMatching(/no final prospectus/) });
+    expect(ipoFrom8a12b([{ form: ['20FR12B', '8-A12B', '424B4'], filingDate: ['2022-06-01', '2022-11-02', '2022-11-03'] }])).toEqual({ rejected: expect.stringMatching(/20FR12B/) });
     const withProspectus = { form: ['8-A12B', '424B4', '424B4'], filingDate: ['2012-07-24', '2012-11-08', '2014-01-01'], accessionNumber: ['a', 'p', 'q'] };
     expect(ipoFrom8a12b([withProspectus])).toEqual({ date: '2012-11-08', accession: 'p' });
     const old = { form: ['8-A12B', '10-K'], filingDate: ['2008-05-15', '1999-03-01'] };
     expect(ipoFrom8a12b([old])).toEqual({ rejected: expect.stringMatching(/periodic report 10-K/) });
     expect(ipoFrom8a12b([ipo], [{ name: 'GX Acquisition Corp', from: '2018-01-01', to: '2021-07-16' }])).toEqual({ rejected: expect.stringMatching(/blank-check/) });
+    expect(ipoFrom8a12b([ipo], [{ name: 'Social Capital Suvretta Holdings Corp. III', from: '2020-01-01', to: '2022-07-12' }])).toEqual({ rejected: expect.stringMatching(/blank-check/) });
+    expect(ipoFrom8a12b([ipo], [{ name: 'Aeglea BioTherapeutics, Inc.', from: '2015-01-01', to: '2023-11-27' }])).toEqual({ date: '2020-02-06', accession: 'p' });
   });
 
   it('rejects a file that is not an OLE2 workbook', () => {
