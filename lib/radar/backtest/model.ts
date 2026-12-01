@@ -63,6 +63,13 @@ export interface ModelParams {
    */
   model_type?: 'logistic' | 'gam';
   gam?: GamParams;
+  /**
+   * v8: boosting settings the model was trained with (run.ts GamSettings). Absent on v5/v6 models,
+   * whose recipe is V6_GAM_SETTINGS; the activation gate retrains an incumbent with its own settings.
+   */
+  train_settings?: Record<string, number>;
+  /** v8: features whose missing value was scored as average (gam.ts neutralMissing). */
+  neutral_missing?: string[];
 }
 
 /** True when the params carry an additive table model. */
