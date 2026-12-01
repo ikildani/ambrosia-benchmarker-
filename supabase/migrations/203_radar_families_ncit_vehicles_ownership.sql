@@ -15,7 +15,9 @@
 --    NOT (source IN (...) AND NULL = 'large_pharma' AND NULL = 'large_pharma') is NULL, and WHERE drops
 --    NULL. The guard was meant to stop only two large-pharma rows fusing on a model / domain inference.
 --    656 of 801 accepted email_domain + model relations never reached a family (263 / 271 email_domain,
---    393 / 530 model). With the fix: 821 company rows join a family, 2,397 -> 2,659 families, largest
+--    393 / 530 model). This was fixed live on Nov 19 (193d_company_families_null_guard, PR #129, never
+--    merged) and regressed when 199b re-created the function from the unfixed 193 body; the root order
+--    (NULL company_type sorting first under DESC) regressed with it. Both are patched again here. With the fix: 821 company rows join a family, 2,397 -> 2,659 families, largest
 --    family 49 (Sanofi), none over the 150 cap. Families formed: Sinopharm subsidiaries (国药集团 x15),
 --    China Resources Double-Crane (华润双鹤 x11), Kelun, Yangtze River, CR Sanjiu + Kunming Pharma,
 --    Simcere, Tasly, Sinovac, CSPC, BrightGene ...; every family sampled was one corporate group.
@@ -90,6 +92,12 @@ BEGIN
   -- migration 203: company_type NULL no longer drops the relation (NOT (... NULL ...) is NULL).');
   IF patched = d THEN
     RAISE EXCEPTION 'radar_refresh_company_families large_pharma anchor not found; patch by hand (migration 203)';
+  END IF;
+  d := patched;
+  -- Root choice: NULL company_type sorted first under DESC, so an untyped row outranked the major.
+  patched := replace(d, '(c.company_type = ''large_pharma'') DESC,', '(c.company_type = ''large_pharma'') DESC NULLS LAST,');
+  IF patched = d THEN
+    RAISE EXCEPTION 'radar_refresh_company_families root-order anchor not found; patch by hand (migration 203)';
   END IF;
   EXECUTE patched;
 END
