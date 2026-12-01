@@ -77,10 +77,12 @@ export type CompanySignalsMode =
   // 198: company signals v2
   | 'enrich' | 'deal_signals' | 'listings' | 'edgar_index' | 'nih_grants'
   // 201: SEC Form D quarterly data sets
-  | 'form_d_datasets';
+  | 'form_d_datasets'
+  // 206: UK Companies House SH01 (no-op without COMPANIES_HOUSE_API_KEY); listing dates from primary records
+  | 'companies_house' | 'listing_dates';
 export const COMPANY_SIGNAL_MODES: readonly CompanySignalsMode[] = [
   'financials', 'hkex', 'hkex_match', 'hkex_announcements', 'form_d',
-  'enrich', 'deal_signals', 'listings', 'edgar_index', 'nih_grants', 'form_d_datasets',
+  'enrich', 'deal_signals', 'listings', 'edgar_index', 'nih_grants', 'form_d_datasets', 'companies_house', 'listing_dates',
 ];
 
 /**
@@ -104,11 +106,17 @@ export const LISTINGS_REFRESH_DAYS = 7;
 /**
  * Which slow source an 'enrich' run takes after the deal signals: the weekly exchange-list
  * refresh when due; else the 18:00 run takes NIH grants and the 06:00 run the EDGAR filer index
- * while never-checked companies remain (NIH otherwise).
+ * while never-checked companies remain (NIH otherwise). With a Companies House key (206), the
+ * 18:00 run on even days takes Companies House instead of NIH. The Sunday 06:00 run fills listing
+ * dates of undated listings (listing-dates.ts) instead of the EDGAR index.
  */
-export function enrichStep(state: { listingsRunAt?: string | null; edgarPending: number }, now = new Date()): 'listings' | 'edgar_index' | 'nih_grants' {
+export function enrichStep(
+  state: { listingsRunAt?: string | null; edgarPending: number; companiesHouseKey?: boolean },
+  now = new Date(),
+): 'listings' | 'edgar_index' | 'nih_grants' | 'companies_house' | 'listing_dates' {
   const last = state.listingsRunAt ? Date.parse(state.listingsRunAt) : 0;
   if (!last || now.getTime() - last > LISTINGS_REFRESH_DAYS * 86_400_000) return 'listings';
-  if (now.getUTCHours() >= 12) return 'nih_grants';
+  if (now.getUTCHours() >= 12) return state.companiesHouseKey && now.getUTCDate() % 2 === 0 ? 'companies_house' : 'nih_grants';
+  if (now.getUTCDay() === 0) return 'listing_dates';
   return state.edgarPending > 0 ? 'edgar_index' : 'nih_grants';
 }

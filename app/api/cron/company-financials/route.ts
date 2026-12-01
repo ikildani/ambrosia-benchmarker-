@@ -19,7 +19,13 @@
  *                       ?sources=SSE,SZSE limits the lists.
  *   edgar_index         (198) EDGAR CIK lookup file -> health-care filers -> listings, CIKs, Form D
  *                       (lib/ingestion/edgar-filers.ts).
- *   nih_grants          (198) NIH RePORTER SBIR/STTR awards -> company_grants (lib/ingestion/nih-grants.ts).
+ *   nih_grants          (198, 206) NIH RePORTER awards to companies (SBIR/STTR, contracts, research
+ *                       grants to for-profits; foreign companies in their own country) -> company_grants
+ *                       (lib/ingestion/nih-grants.ts), FY 1985 onward on cursor nih_grants_v2.
+ *   companies_house     (206) UK Companies House SH01 share allotments -> company_financing_events
+ *                       (lib/ingestion/companies-house.ts); a logged no-op until COMPANIES_HOUSE_API_KEY is set.
+ *   listing_dates       (206) company_listings.listed_at for undated listings from HKEX New Listing Reports,
+ *                       SEC Form 8-A12B and the ASX header (lib/ingestion/listing-dates.ts); Sunday enrich.
  *   enrich              (198) deal_signals, then listings when a week old, else EDGAR index (06:00)
  *                       or NIH grants (18:00).
  *   form_d_datasets     (201) SEC Form D quarterly data sets -> Form D financings for feed companies
@@ -43,6 +49,8 @@ import { COMPANY_SIGNAL_MODES, LISTINGS_CURSOR, companySignalsSchemaReady, enric
 import { LISTING_SOURCES, runListings, type ListingSourceKey } from '@/lib/ingestion/listings';
 import { runEdgarFilers } from '@/lib/ingestion/edgar-filers';
 import { runNihGrants } from '@/lib/ingestion/nih-grants';
+import { companiesHouseKey, runCompaniesHouse } from '@/lib/ingestion/companies-house';
+import { runListingDates } from '@/lib/ingestion/listing-dates';
 import { readSyncCursor, writeSyncCursor } from '@/lib/radar/sync-cursor';
 import { hkexMatchDue, readHkexCursorState, runHkexAnnouncements, runHkexListingMatch } from '@/lib/ingestion/hkex-signals';
 import { runFormD } from '@/lib/ingestion/form-d';
@@ -106,8 +114,8 @@ export async function GET(request: NextRequest) {
   }
 }
 
-type V2Mode = 'enrich' | 'deal_signals' | 'listings' | 'edgar_index' | 'nih_grants';
-const V2_MODES: ReadonlySet<string> = new Set(['enrich', 'deal_signals', 'listings', 'edgar_index', 'nih_grants']);
+type V2Mode = 'enrich' | 'deal_signals' | 'listings' | 'edgar_index' | 'nih_grants' | 'companies_house' | 'listing_dates';
+const V2_MODES: ReadonlySet<string> = new Set(['enrich', 'deal_signals', 'listings', 'edgar_index', 'nih_grants', 'companies_house', 'listing_dates']);
 
 /** Company signals v2 (migration 198). Every step logs its own data_ingestion_log row. */
 async function signalsV2(
@@ -154,7 +162,7 @@ async function signalsV2(
   if (requested === 'enrich') {
     const cur = await readSyncCursor<{ lastRunAt?: string }>(supabase, LISTINGS_CURSOR);
     const pending = await supabase.rpc('company_signal_edgar_candidates', { p_limit: 1, p_recheck_days: 90 });
-    step = enrichStep({ listingsRunAt: cur.state.lastRunAt ?? null, edgarPending: (pending.data as unknown[] | null)?.length ?? 0 });
+    step = enrichStep({ listingsRunAt: cur.state.lastRunAt ?? null, edgarPending: (pending.data as unknown[] | null)?.length ?? 0, companiesHouseKey: Boolean(companiesHouseKey()) });
     out.step = step;
   }
 
@@ -181,8 +189,28 @@ async function signalsV2(
       parameters: { stage: 'company_signals:edgar_index', dry_run: o.dryRun, with_ciks: r.withCiks, matched: r.matched, active_filers: r.activeFilers, ciks_set: r.ciksSet, inactive_filers: r.inactiveFilers, form_d_companies: r.formDCompanies, rejected: r.rejected, timed_out: r.timedOut, sec_user_agent_set: Boolean(process.env.SEC_USER_AGENT) },
     });
     out.edgar_index = { ...r, errors: r.errors.slice(0, 10) };
+  } else if (step === 'listing_dates') {
+    const only = (o.sources ?? '').split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
+    const r = await runListingDates(supabase, { dryRun: o.dryRun, exchanges: only.length ? only : undefined, timeBudgetMs: TIME_BUDGET_MS - (Date.now() - o.startedAt) - 20_000 });
+    const candidates = Object.values(r.candidates).reduce((n, x) => n + x, 0);
+    await logRadarRun(supabase, {
+      source: 'company_signals', startedAt: t1, runType,
+      status: deriveRunStatus({ errors: r.errors.length, timedOut: r.timedOut, processed: candidates, produced: candidates }),
+      fetched: candidates, processed: candidates, updated: r.written, errors: r.errors,
+      parameters: { stage: 'company_signals:listing_dates', dry_run: o.dryRun, candidates: r.candidates, filled: r.filled, timed_out: r.timedOut },
+    });
+    out.listing_dates = { ...r, errors: r.errors.slice(0, 10) };
+  } else if (step === 'companies_house') {
+    const r = await runCompaniesHouse(supabase, { dryRun: o.dryRun, limit: o.limit, timeBudgetMs: TIME_BUDGET_MS - (Date.now() - o.startedAt) - 20_000 });
+    await logRadarRun(supabase, {
+      source: 'company_signals', startedAt: t1, runType,
+      status: r.skipped ? 'partial' : deriveRunStatus({ errors: r.errors.length, timedOut: r.timedOut, processed: r.checked, produced: r.checked }),
+      fetched: r.checked, processed: r.checked, inserted: r.written, updated: r.matched, errors: r.skipped ? [r.skipped] : r.errors,
+      parameters: { stage: 'company_signals:companies_house', dry_run: o.dryRun, skipped: r.skipped ?? null, subjects: r.subjects, matched: r.matched, events: r.events, timed_out: r.timedOut },
+    });
+    out.companies_house = { ...r, errors: r.errors.slice(0, 10) };
   } else {
-    const r = await runNihGrants(supabase, { dryRun: o.dryRun, timeBudgetMs: TIME_BUDGET_MS - (Date.now() - o.startedAt) - 20_000 });
+    const r = await runNihGrants(supabase, { dryRun: o.dryRun, yearsPerRun: 5, timeBudgetMs: TIME_BUDGET_MS - (Date.now() - o.startedAt) - 20_000 });
     await logRadarRun(supabase, {
       source: 'company_signals', startedAt: t1, runType,
       status: deriveRunStatus({ errors: r.errors.length, timedOut: r.timedOut, processed: r.projects, produced: o.dryRun ? r.rows : r.written }),

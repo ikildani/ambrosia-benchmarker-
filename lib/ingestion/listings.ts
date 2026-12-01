@@ -31,6 +31,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import { secGetJson, stripCik } from './company-financials';
 import { decodeHtmlEntities } from './company-signals';
+import { secNameMatches } from './sec-name-match';
 import {
   SIGNAL_USER_AGENT, TRUSTED_WEBSITE_SOURCES, cjkKey, companyKeys, hasCjk, isDistinctiveCjkKey, isDistinctiveKey,
   loadMatchSubjects, nameAgreement, nameKey, urlDomain, type MatchSubject,
@@ -385,6 +386,7 @@ interface Index {
   domain: Map<string, ListingEntry[]>;
   ticker: Map<string, ListingEntry>;
   cik: Map<string, ListingEntry[]>;
+  byExchange: Map<string, ListingEntry[]>;
 }
 
 function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
@@ -393,10 +395,11 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
 }
 
 export function buildListingIndex(entries: ListingEntry[]): Index {
-  const idx: Index = { en: new Map(), cjk: new Map(), domain: new Map(), ticker: new Map(), cik: new Map() };
+  const idx: Index = { en: new Map(), cjk: new Map(), domain: new Map(), ticker: new Map(), cik: new Map(), byExchange: new Map() };
   for (const e of entries) {
     if (e.cik) { push(idx.cik, e.cik, e); continue; }
     idx.ticker.set(issuerId(e), e);
+    push(idx.byExchange, e.exchange, e);
     if (e.nameEn) { const k = nameKey(e.nameEn); if (isDistinctiveKey(k, 6)) push(idx.en, k, e); }
     if (e.nameLocal && hasCjk(e.nameLocal)) { const k = cjkKey(e.nameLocal); if (isDistinctiveCjkKey(k)) push(idx.cjk, k, e); }
     const d = urlDomain(e.website);
@@ -425,6 +428,12 @@ function unambiguous(list: ListingEntry[] | undefined): ListingEntry[] {
   return out;
 }
 
+/** SEC listed name agrees with one of the company's names (nameAgreement >= 70 or the SEC filer-name rule). */
+export function cikNameAgrees(names: string[], listedName: string | null | undefined): boolean {
+  if (!listedName) return false;
+  return names.some(n => nameAgreement(n, listedName) >= 70) || secNameMatches(listedName, names);
+}
+
 export function matchListings(subjects: MatchSubject[], entries: ListingEntry[]): { matches: ListingMatch[]; ambiguousIssuers: number } {
   const idx = buildListingIndex(entries);
   const raw: ListingMatch[] = [];
@@ -437,7 +446,13 @@ export function matchListings(subjects: MatchSubject[], entries: ListingEntry[])
     };
     const names = [s.name, ...(s.name_variations ?? [])].filter(Boolean);
 
-    if (s.cik) for (const e of idx.cik.get(stripCik(s.cik)) ?? []) offer(e, 'cik', `SEC company_tickers_exchange: CIK ${stripCik(s.cik)} = ${e.ticker} on ${e.market}`);
+    // A stored CIK is trusted only when SEC's name for it agrees with the company: resolveCiks has
+    // stored wrong CIKs by substring ("Marcus Borchert" -> Arcus, "Engrail" -> GRAIL, Roche -> Rogers
+    // Corp), and a renamed filer whose new name shares nothing with ours is left to the filer index.
+    if (s.cik) for (const e of idx.cik.get(stripCik(s.cik)) ?? []) {
+      if (!cikNameAgrees(names, e.nameEn)) continue;
+      offer(e, 'cik', `SEC company_tickers_exchange: CIK ${stripCik(s.cik)} = ${e.ticker} on ${e.market}`);
+    }
 
     const t = parseTickerSuffix(s.ticker);
     if (t) {
@@ -448,6 +463,16 @@ export function matchListings(subjects: MatchSubject[], entries: ListingEntry[])
         names.some(n => nameAgreement(n, e.nameEn ?? '') >= 70)
         || (e.nameLocal != null && names.some(n => hasCjk(n) && cjkKey(n) === cjkKey(e.nameLocal))));
       if (e && agrees) offer(e, 'ticker', `${t.exchange} ${t.code} (${entryLabel(e)}) = companies.ticker ${s.ticker}`);
+      // The stored ticker names another share line than the list carries (Roche ROG.SW, the
+      // non-voting certificate; SIX lists the issuer as RO / ROP): the exchange is still evidence,
+      // so take that exchange's issuer whose listed name is fully equal to one of ours.
+      if (!e) {
+        const sameName = (idx.byExchange.get(t.exchange) ?? []).filter(x => x.nameEn && names.some(n => nameAgreement(n, x.nameEn ?? '') === 100));
+        const issuers = new Set(sameName.map(x => (x.nameEn ?? '').toLowerCase()));
+        if (sameName.length && issuers.size === 1) {
+          for (const x of sameName) offer(x, 'ticker', `${t.exchange} ${x.ticker} (${entryLabel(x)}): companies.ticker ${s.ticker} is a share line of the same issuer; listed name = company name`);
+        }
+      }
     }
 
     const keys = companyKeys(s.name, s.name_variations);
@@ -700,11 +725,17 @@ export async function runListings(supabase: SupabaseClient, opts: { dryRun?: boo
   }
   if (opts.dryRun) return r;
 
-  const rows = matches.map(m => listingRow(m, now));
-  for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await supabase.from('company_listings').upsert(rows.slice(i, i + 500), { onConflict: 'company_id,exchange,ticker' });
-    if (error) { r.errors.push(`upsert: ${error.message}`); return r; }
-    r.written += Math.min(500, rows.length - i);
+  // A list without listing dates must not blank a date filled from another primary record
+  // (listing-dates.ts, 206): rows without a date are upserted without the listed_at column.
+  const all = matches.map(m => listingRow(m, now));
+  const dated = all.filter(x => x.listed_at);
+  const undated = all.filter(x => !x.listed_at).map(({ listed_at: _omit, ...rest }) => rest);
+  for (const rows of [dated, undated] as Array<Array<Partial<ListingRow>>>) {
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await supabase.from('company_listings').upsert(rows.slice(i, i + 500), { onConflict: 'company_id,exchange,ticker' });
+      if (error) { r.errors.push(`upsert: ${error.message}`); return r; }
+      r.written += Math.min(500, rows.length - i);
+    }
   }
   for (const ex of healthy) {
     const { count, error } = await supabase.from('company_listings').delete({ count: 'exact' })
