@@ -202,8 +202,12 @@ async function drainIndex(supabase: SupabaseClient) {
     console.log(`[index] shard ${k}/${n}: ${ids.length} companies`);
     for (let i = 0; i < ids.length && Date.now() < deadline; i += 150) {
       const chunk = ids.slice(i, i + 150);
-      for (let pass = 0; pass < 6 && Date.now() < deadline; pass++) {
-        const res = await indexAssetUniverse(supabase, { runType: 'backfill', companyIds: chunk });
+      let left = chunk.length;
+      for (let pass = 0; pass < 6 && left > 0 && Date.now() < deadline; pass++) {
+        // Unprocessed companies sort first (radar_companies_to_index), so limiting the
+        // selection to the companies left keeps a retry pass off the ones already stamped.
+        const res = await indexAssetUniverse(supabase, { runType: 'backfill', companyIds: chunk, companyLimit: left });
+        left -= res.companiesProcessed;
         runs++;
         inserted += res.assetsIndexed;
         updated += res.assetsUpdated;
