@@ -9,7 +9,8 @@
  * Companies whose owner_type is 'cro' are never indexed: CROs run trials,
  * they do not own assets.
  *
- * Run: daily at 6:30 AM UTC via /api/cron/asset-universe
+ * Run: hourly at :30 via /api/cron/asset-universe (every 3 h until Dec 2026, which left a
+ * 5,300-company queue of changed trials and registry trials unindexed for weeks)
  * Depends on: trials-update (5 AM), deals-update (3 AM) running first
  *
  * Cursor: companies.assets_indexed_at (migration 102). Companies are selected

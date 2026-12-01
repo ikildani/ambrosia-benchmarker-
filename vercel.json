@@ -360,7 +360,7 @@
     },
     {
       "path": "/api/cron/asset-universe",
-      "schedule": "30 */3 * * *"
+      "schedule": "30 * * * *"
     },
     {
       "path": "/api/cron/licensing-signals",
