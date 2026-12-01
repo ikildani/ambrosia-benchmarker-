@@ -115,19 +115,44 @@ describe('fitAdditive', () => {
   });
 });
 
+describe('stage trend and weighted calibration', () => {
+  it('the committed model carries a per-stage trend and its calibration half-life', () => {
+    expect(M.hyper.stageTrendLambda).toBeGreaterThan(0);
+    expect(M.hyper.calibrationHalfLife).toBe(2);
+    expect(M.upfront.trend?.byStage?.preclinical).toBeGreaterThan(0);
+    expect(M.hyper.stageTrendGroups).toBe('clinicalAndPreclinical');
+    expect(M.upfront.trend?.byStage?.discovery).toBe(0);
+  });
+
+  it('a per-stage slope is recovered and shrunk toward the common trend', () => {
+    const rows = [];
+    for (let i = 0; i < 400; i++) {
+      const stage = i % 2 === 0 ? 'preclinical' : 'phase2';
+      const year = 2017 + (i % 9);
+      const slope = stage === 'preclinical' ? 0.2 : 0;
+      rows.push({ f: { stage, ta: 'oncology', modality: 'antibody', dealType: 'license', territory: 'global', licenseeTier: 'other', chinaLicensor: false, multiAsset: false, year }, y: 3 + slope * (year - 2021), w: 1 });
+    }
+    const fit = fitAdditive(rows as never, { lambdaMain: 5, lambdaInteraction: 30, trend: true, stageTrendLambda: 10 });
+    const dev = fit.trend!.byStage!;
+    expect(fit.trend!.slope + dev.preclinical).toBeGreaterThan(0.15);
+    expect(fit.trend!.slope + dev.preclinical).toBeLessThanOrEqual(0.2001);
+    expect(Math.abs(fit.trend!.slope + dev.phase2)).toBeLessThan(0.05);
+  });
+});
+
 describe('committed model: golden predictions', () => {
   const r2 = (x: number) => Math.round(x * 100) / 100;
   const golden: Array<[PartialFeatures, { u: number[]; t: number[]; n: number; c: string }]> = [
     [{ stage: 'phase2', ta: 'oncology', modality: 'adc', dealType: 'license', territory: 'global' },
-      { u: [9.21, 98.46, 635.05], t: [152.97, 1204.06, 4107.35], n: 39, c: 'high' }],
+      { u: [8.88, 91.71, 570.32], t: [162.25, 1189.71, 3752.36], n: 39, c: 'high' }],
     [{ stage: 'phase2', ta: 'oncology', modality: 'adc', dealType: 'license', territory: 'global', licenseeTier: 'top20', chinaLicensor: true, multiAsset: false },
-      { u: [50.49, 348.98, 1525.87], t: [511.63, 2985.55, 9610.79], n: 39, c: 'high' }],
+      { u: [45.23, 310.08, 1320.09], t: [524.93, 2705.08, 8381.91], n: 39, c: 'high' }],
     [{ stage: 'preclinical', ta: 'immunology', modality: 'bispecific', dealType: 'collaboration', territory: 'global', licenseeTier: 'other' },
-      { u: [3.12, 27.93, 148.71], t: [75.17, 655.91, 2756.7], n: 40, c: 'high' }],
+      { u: [5.32, 45.83, 231.7], t: [126.01, 925.97, 3664.87], n: 40, c: 'high' }],
     [{ stage: 'phase3', ta: 'neurology', modality: 'smallMolecule', dealType: 'license', territory: 'china' },
-      { u: [5.68, 47.98, 257.07], t: [46.12, 337.41, 1101.99], n: 15, c: 'high' }],
+      { u: [5.91, 48.62, 252.92], t: [46.63, 322.55, 983.66], n: 15, c: 'high' }],
     [{ stage: 'approved', ta: 'rareDisease', modality: 'geneTherapy', dealType: 'acquisition_company', territory: 'global', licenseeTier: 'top20' },
-      { u: [275.92, 6995.16, 59613.24], t: [275.92, 6995.16, 59613.24], n: 12, c: 'medium' }],
+      { u: [274.59, 5241.41, 40074.51], t: [274.59, 5241.41, 40074.51], n: 12, c: 'medium' }],
   ];
 
   it.each(golden)('%j', (f, want) => {
@@ -223,5 +248,26 @@ describe('calculator integration', () => {
       .toMatchObject({ stage: 'phase3', territory: 'asia_other', dealType: 'acquisition_asset', modality: 'antibody' });
     expect(featuresFromInput({ ...base, licensorInChina: true } as CalculationInput).chinaLicensor).toBe(true);
     expect(featuresFromInput(base).licenseeTier).toBeUndefined();
+  });
+});
+
+describe('phase monotonicity of the live headline', () => {
+  const ladder = ['discovery', 'preclinical', 'phase1', 'phase1_2', 'phase2', 'phase2_3', 'phase3', 'nda_filed'];
+  const cases: Array<Record<string, unknown>> = [];
+  for (const therapeuticArea of ['oncology', 'immunology', 'neurology', 'rareDisease', 'metabolic'])
+    for (const dealType of ['licensing', 'acquisition', 'collaboration', 'option'])
+      for (const modality of ['smallMolecule', 'peptide', 'mab']) cases.push({ therapeuticArea, dealType, modality });
+
+  it.each(cases)('%j: upfront (and acquisition total) never fall with phase', (c) => {
+    const run = (phase: string) => calculateDealTerms({
+      territory: 'global', biomarker: 'unselected', lineOfTherapy: '2L', dataQuality: 'promising', competitivePosition: 'crowded',
+      combinationPotential: 'standalone', treatmentApproach: 'symptomatic', indication: 'prostate', peakSalesOverrideM: 200,
+      regulatoryDesignations: { prime: false, orphan: false, fastTrack: false, breakthrough: false }, ...c, phase,
+    } as unknown as CalculationInput);
+    const rs = ladder.map(run);
+    for (let i = 1; i < rs.length; i++) {
+      expect(rs[i].terms.upfront.median).toBeGreaterThanOrEqual(rs[i - 1].terms.upfront.median);
+      if (c.dealType === 'acquisition') expect(rs[i].terms.totalDealValue.median).toBeGreaterThanOrEqual(rs[i - 1].terms.totalDealValue.median);
+    }
   });
 });

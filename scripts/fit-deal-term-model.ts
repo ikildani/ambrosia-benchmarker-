@@ -23,7 +23,7 @@ const out = arg('--out', 'data/deal-term-model.json');
 const fixture: ValuationFixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
 const items = featurize(fixture.deals);
 const { tuning, ...model } = fitDealTermModel(items, {
-  version: `dtm-1.0+${fixture.snapshotAt.slice(0, 10)}`,
+  version: `dtm-1.1+${fixture.snapshotAt.slice(0, 10)}`,
   fixtureSnapshotAt: fixture.snapshotAt,
   fittedAt: fixture.snapshotAt,
 });

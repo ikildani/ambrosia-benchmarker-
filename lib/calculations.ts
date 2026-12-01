@@ -1218,22 +1218,48 @@ function roundM(x: number): number {
  * engine's ratio of the user's inputs to a neutral profile (lib/valuation/calculator-benchmark.ts). Milestones,
  * royalties, labels and drill-downs are built on that headline exactly as before.
  */
-export function calculateDealTerms(input: CalculationInput): CalculationResult {
+/**
+ * Development ladder for the monotone headline: for otherwise identical inputs, a later phase is never priced below
+ * an earlier one. Approved assets are left off: their deals include regional commercialization licenses and
+ * product buyouts that genuinely pay less than a global Phase 3 deal.
+ */
+const PHASE_LADDER: Phase[] = ['discovery', 'preclinical', 'phase1', 'phase1_2', 'phase2', 'phase2_3', 'phase3', 'nda_filed'];
+
+type Band = { low: number; median: number; high: number };
+
+/** Model quantiles times the asset adjustment for one input, before any cross-phase constraint. */
+function adjustedHeadline(input: CalculationInput) {
   const legacy = calculateDealTermsCore(input);
   const neutral = calculateDealTermsCore(neutralInput(input));
   const ratio = (a: number, b: number) => (a > 0 && b > 0 && Number.isFinite(a / b) ? a / b : 1);
   const adjU = ratio(legacy.terms.upfront.median, neutral.terms.upfront.median);
   const adjT = ratio(legacy.terms.totalDealValue.median, neutral.terms.totalDealValue.median);
   const pred = benchmarkPrediction(input);
-  const total = {
-    low: roundM(pred.total.p10 * adjT),
-    median: roundM(pred.total.p50 * adjT),
-    high: roundM(pred.total.p90 * adjT),
-  };
+  const total: Band = { low: roundM(pred.total.p10 * adjT), median: roundM(pred.total.p50 * adjT), high: roundM(pred.total.p90 * adjT) };
+  const upfront: Band = { low: roundM(pred.upfront.p10 * adjU), median: roundM(pred.upfront.p50 * adjU), high: roundM(pred.upfront.p90 * adjU) };
+  return { pred, adjU, adjT, upfront, total, neutral };
+}
+
+export function calculateDealTerms(input: CalculationInput): CalculationResult {
+  const { pred, adjU, adjT, upfront: ownUp, total: ownTotal, neutral } = adjustedHeadline(input);
+  const up: Band = { ...ownUp };
+  const total: Band = { ...ownTotal };
+  // Running maximum over the earlier phases of the ladder, for the same inputs. Upfronts for every deal type;
+  // totals for acquisitions only (a license's total "biobucks" genuinely fall with stage: more of an early deal
+  // sits in milestones). This also absorbs the rounding wobble of the asset adjustment between phases.
+  const idx = PHASE_LADDER.indexOf(input.phase);
+  const isAcq = (input.dealType ?? 'licensing') === 'acquisition';
+  for (const ph of idx > 0 ? PHASE_LADDER.slice(0, idx) : []) {
+    const e = adjustedHeadline({ ...input, phase: ph });
+    for (const k of ['low', 'median', 'high'] as const) {
+      up[k] = Math.max(up[k], e.upfront[k]);
+      if (isAcq) total[k] = Math.max(total[k], e.total[k]);
+    }
+  }
   const upfront = {
-    low: Math.min(roundM(pred.upfront.p10 * adjU), total.low),
-    median: Math.min(roundM(pred.upfront.p50 * adjU), total.median),
-    high: Math.min(roundM(pred.upfront.p90 * adjU), total.high),
+    low: Math.min(up.low, total.low),
+    median: Math.min(up.median, total.median),
+    high: Math.min(up.high, total.high),
   };
   const result = calculateDealTermsCore(input, { upfront, totalDealValue: total });
   const benchmark = describeBenchmark(input, pred, { upfront: adjU, totalDealValue: adjT });

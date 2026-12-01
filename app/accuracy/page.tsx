@@ -11,6 +11,12 @@ import liveBacktestJson from '@/data/backtest/terms-backtest-baseline.json';
 import accuracyJson from '@/data/deal-term-accuracy.json';
 import { DealTermBenchmark } from '@/components/accuracy/DealTermBenchmark';
 import type { AccuracySummary } from '@/lib/valuation/benchmark';
+import scorecardJson from '@/data/deal-term-scorecard.json';
+import { DealTermScorecard } from '@/components/accuracy/DealTermScorecard';
+import type { DealTermScorecardFile } from '@/lib/valuation/scorecard';
+
+/** Deal-term calculator scorecard (scripts/deal-term-scorecard.ts --write). */
+const scorecard = scorecardJson as unknown as DealTermScorecardFile;
 
 /** Out-of-sample deal-term benchmark (scripts/valuation-benchmark.ts --write). */
 const oos = accuracyJson as unknown as AccuracySummary;
@@ -177,6 +183,8 @@ export default function AccuracyDashboard() {
       </section>
 
       <DealTermBenchmark summary={oos} />
+
+      <DealTermScorecard file={scorecard} />
 
       <LiveBacktest summary={live} />
 
