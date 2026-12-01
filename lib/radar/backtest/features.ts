@@ -35,6 +35,7 @@ import { pgArrayLiteral } from '@/lib/radar/pg-array';
 import { escapeLikePattern, phasePrior, availabilityFactor, normalizePhase } from '@/lib/radar/signal-detection';
 import type { SignConstraint } from '@/lib/radar/backtest/model';
 import { buildCompetitionFeatures, COMPETITION_FEATURE_NAMES, type CompetitionFeatureName, type ProgramEntryIndex } from '@/lib/radar/backtest/competition';
+import { BUYER_DEMAND_FEATURE_NAMES } from '@/lib/radar/backtest/buyer-demand';
 
 // ═══════════════════════════════════════════════════════════════════════
 // FEATURE SPEC — the documented, versioned vector
@@ -302,7 +303,7 @@ export const V6_MODEL_FEATURE_NAMES: readonly FeatureName[] = [
  * higher for programs that were later licensed (the classifier reads deal records), so a missing
  * value must not score: the GAM routes these through neutralMissing (gam.ts).
  */
-export const NEUTRAL_MISSING_FEATURES: readonly string[] = [...COMPETITION_FEATURE_NAMES];
+export const NEUTRAL_MISSING_FEATURES: readonly string[] = [...COMPETITION_FEATURE_NAMES, ...BUYER_DEMAND_FEATURE_NAMES];
 
 /**
  * Inputs of the v8 candidate: the v6 inputs plus V8_ADDED_FEATURES. Not the default: the candidate

@@ -1,4 +1,5 @@
 import { buildProgramEntryIndex, buildCompetitionFeatures, COMPETITION_FEATURE_NAMES } from '@/lib/radar/backtest/competition';
+import { BUYER_DEMAND_FEATURE_NAMES } from '@/lib/radar/backtest/buyer-demand';
 import { trainGam } from '@/lib/radar/backtest/gam';
 import {
   recencyWeight, augmentRowsInMemory, trainAndEvaluate, V6_GAM_SETTINGS, V8_GAM_SETTINGS, GAM_SETTINGS, TRAIN_TO, type LoadedSnapshot,
@@ -66,8 +67,8 @@ describe('GAM neutralMissing', () => {
     expect(neutral.params.missing[0]).toBeLessThan(Math.max(...vals));
     expect(neutral.params.missing[0]).toBeGreaterThan(Math.min(...vals));
   });
-  test('competition features are the neutral list', () => {
-    expect([...NEUTRAL_MISSING_FEATURES].sort()).toEqual([...COMPETITION_FEATURE_NAMES].sort());
+  test('competition and buyer-demand features are the neutral list', () => {
+    expect([...NEUTRAL_MISSING_FEATURES].sort()).toEqual([...COMPETITION_FEATURE_NAMES, ...BUYER_DEMAND_FEATURE_NAMES].sort());
   });
 });
 
