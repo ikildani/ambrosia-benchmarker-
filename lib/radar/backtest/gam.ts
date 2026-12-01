@@ -54,6 +54,14 @@ export interface GamTrainOptions {
   patience?: number;
   /** Exact number of rounds (refit with a known count; disables early stopping). */
   rounds?: number;
+  /**
+   * v8: feature indices whose missingness must carry no signal. Splits on these features are
+   * chosen on present rows only, and the missing bin always receives the hessian-weighted mean of
+   * the update given to present rows, so a missing value scores like an average present value.
+   * Used for features derived from today's classification (e.g. the asset's target), whose
+   * coverage is higher for programs that were later licensed (deal records feed the classifier).
+   */
+  neutralMissing?: ReadonlySet<number>;
 }
 
 export interface GamFit {
@@ -143,6 +151,7 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
   const maxBins = opts.maxBins ?? 24;
   const patience = opts.patience ?? 40;
   const rowW = opts.rowWeights ?? new Array<number>(n).fill(1);
+  const neutralMissing: ReadonlySet<number> = opts.neutralMissing ?? new Set<number>();
 
   let wPosSum = 0;
   let wNegSum = 0;
@@ -212,6 +221,7 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
     let bestMissingLeft = false;
     let bestLeft = 0;
     let bestRight = 0;
+    let bestNeutralMissing: number | null = null;
     for (let j = 0; j < d; j++) {
       const nb = edges[j].length + 1;
       if (nb < 2 && !hasMissing(bins[j])) continue;
@@ -220,9 +230,10 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
       let Gm = 0;
       let Hm = 0;
       const bj = bins[j];
+      const neutral = neutralMissing.has(j);
       for (let i = 0; i < n; i++) {
         const b = bj[i];
-        if (b < 0) { Gm += g[i]; Hm += h[i]; } else { G[b] += g[i]; H[b] += h[i]; }
+        if (b < 0) { if (!neutral) { Gm += g[i]; Hm += h[i]; } } else { G[b] += g[i]; H[b] += h[i]; }
       }
       let Gt = Gm;
       let Ht = Hm;
@@ -233,8 +244,8 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
       let HL = 0;
       for (let k = -1; k < nb - 1; k++) {
         if (k >= 0) { GL += G[k]; HL += H[k]; }
-        for (const mLeft of [false, true]) {
-          if (k === -1 && !mLeft) continue;
+        for (const mLeft of neutral ? [false] : [false, true]) {
+          if (k === -1 && (!mLeft || neutral)) continue;
           const gl = GL + (mLeft ? Gm : 0);
           const hl = HL + (mLeft ? Hm : 0);
           const gr = Gt - gl;
@@ -244,6 +255,7 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
           if (gain > bestGain + 1e-12) {
             bestGain = gain; bestJ = j; bestSplit = k; bestMissingLeft = mLeft;
             bestLeft = -gl / (hl + lambda); bestRight = -gr / (hr + lambda);
+            bestNeutralMissing = neutral ? (hl * bestLeft + hr * bestRight) / (hl + hr) : null;
           }
         }
       }
@@ -252,19 +264,20 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
     rounds = round + 1;
     const lv = lr * bestLeft;
     const rv = lr * bestRight;
+    const mv = bestNeutralMissing !== null ? lr * bestNeutralMissing : bestMissingLeft ? lv : rv;
     const vals = values[bestJ];
     for (let b = 0; b < vals.length; b++) vals[b] += b <= bestSplit ? lv : rv;
-    missing[bestJ] += bestMissingLeft ? lv : rv;
+    missing[bestJ] += mv;
     const bj = bins[bestJ];
     for (let i = 0; i < n; i++) {
       const b = bj[i];
-      z[i] += b < 0 ? (bestMissingLeft ? lv : rv) : b <= bestSplit ? lv : rv;
+      z[i] += b < 0 ? mv : b <= bestSplit ? lv : rv;
     }
     if (vz && vBins && vw && valid) {
       const vb = vBins[bestJ];
       for (let i = 0; i < vz.length; i++) {
         const b = vb[i];
-        vz[i] += b < 0 ? (bestMissingLeft ? lv : rv) : b <= bestSplit ? lv : rv;
+        vz[i] += b < 0 ? mv : b <= bestSplit ? lv : rv;
       }
       const loss = weightedLogLoss(Array.from(vz), valid.y, vw);
       validCurve.push(loss);

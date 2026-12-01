@@ -34,6 +34,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { pgArrayLiteral } from '@/lib/radar/pg-array';
 import { escapeLikePattern, phasePrior, availabilityFactor, normalizePhase } from '@/lib/radar/signal-detection';
 import type { SignConstraint } from '@/lib/radar/backtest/model';
+import { buildCompetitionFeatures, COMPETITION_FEATURE_NAMES, type CompetitionFeatureName, type ProgramEntryIndex } from '@/lib/radar/backtest/competition';
 
 // ═══════════════════════════════════════════════════════════════════════
 // FEATURE SPEC — the documented, versioned vector
@@ -122,7 +123,8 @@ export type FeatureName =
   | 'mod_mrna'
   | 'mod_radiopharm'
   | CandidateFeatureName
-  | ActivityFeatureName;
+  | ActivityFeatureName
+  | CompetitionFeatureName;
 
 /**
  * Company-signal features (migration 189). Computed point-in-time into every vector and stored
@@ -258,6 +260,26 @@ export const ACTIVITY_FEATURE_SPECS: readonly (FeatureSpec & { name: ActivityFea
 
 export const ACTIVITY_FEATURE_NAMES: readonly ActivityFeatureName[] = ACTIVITY_FEATURE_SPECS.map(s => s.name);
 
+export const COMPETITION_FEATURE_SPECS: readonly (FeatureSpec & { name: CompetitionFeatureName })[] = Object.freeze([
+  { name: 'comp_target_programs', label: 'Programs on the same target', description: 'ln(1 + industry and academic programs on the same molecular target whose first trial was posted on or before the snapshot date). A missing target scores as average (never as a signal).', sources: ['clinical_assets'], sign: 0, unit: 'log count' },
+  { name: 'comp_target_new_24m', label: 'New programs on the target (24 months)', description: 'ln(1 + programs on the same target first posted in the 24 months before the snapshot date): how fast the target is filling up.', sources: ['clinical_assets'], sign: 0, unit: 'log count' },
+  { name: 'comp_target_earlier', label: 'Programs ahead on the target', description: 'ln(1 + programs on the same target posted before this program\'s first trial): first-in-class vs follower.', sources: ['clinical_assets'], sign: 0, unit: 'log count' },
+  { name: 'comp_ind_programs', label: 'Programs in the indication', description: 'ln(1 + programs in the same indication category posted on or before the snapshot date).', sources: ['clinical_assets'], sign: 0, unit: 'log count' },
+  { name: 'comp_ind_mod_programs', label: 'Programs in the indication and modality', description: 'ln(1 + programs in the same indication category and modality posted on or before the snapshot date).', sources: ['clinical_assets'], sign: 0, unit: 'log count' },
+] as const);
+
+export { COMPETITION_FEATURE_NAMES };
+
+/**
+ * v8 candidate additions (Dec 2026): competitive density (competition.ts) and the four deal-dated
+ * company-activity features. The NIH SBIR features stay out (zero importance on v7; 1.4 % non-zero
+ * coverage).
+ */
+export const V8_ADDED_FEATURES: readonly FeatureName[] = [
+  ...COMPETITION_FEATURE_NAMES,
+  'in_licensing_36m', 'acquirer_36m', 'months_since_last_out_license', 'acquired_before',
+];
+
 /**
  * Vector features the v5 model may not use (Nov 2026 audit, measured on the 2022-2025 snapshots):
  *   availability    read from TODAY's partnership status, so licensed programs (the positives) are
@@ -269,11 +291,28 @@ export const ACTIVITY_FEATURE_NAMES: readonly ActivityFeatureName[] = ACTIVITY_F
  */
 export const MODEL_EXCLUDED_FEATURES: ReadonlySet<string> = new Set(['availability', 'designations_n', 'owner_industry']);
 
-/** Inputs of the v5 additive model: the v4 set minus the exclusions, plus the promoted company-signal features. */
-export const MODEL_FEATURE_NAMES: readonly FeatureName[] = [
+/** Inputs of the v5/v6 additive model: the v4 set minus the exclusions, plus the promoted company-signal features. */
+export const V6_MODEL_FEATURE_NAMES: readonly FeatureName[] = [
   ...FEATURE_NAMES.filter(n => !MODEL_EXCLUDED_FEATURES.has(n)),
   ...CANDIDATE_FEATURE_NAMES,
 ];
+
+/**
+ * v8: features read from today's classification of the asset (its molecular target). Coverage is
+ * higher for programs that were later licensed (the classifier reads deal records), so a missing
+ * value must not score: the GAM routes these through neutralMissing (gam.ts).
+ */
+export const NEUTRAL_MISSING_FEATURES: readonly string[] = [...COMPETITION_FEATURE_NAMES];
+
+/**
+ * Inputs of the v8 candidate: the v6 inputs plus V8_ADDED_FEATURES. Not the default: the candidate
+ * failed the bootstrap gate on Dec 1 2026 (scripts/radar-ranking-v8-dryrun.ts), so the train phase
+ * keeps fitting the v6 recipe.
+ */
+export const V8_CANDIDATE_FEATURE_NAMES: readonly FeatureName[] = [...V6_MODEL_FEATURE_NAMES, ...V8_ADDED_FEATURES];
+
+/** Inputs the train phase fits (the active recipe). */
+export const MODEL_FEATURE_NAMES: readonly FeatureName[] = V6_MODEL_FEATURE_NAMES;
 
 const V4_PHASES = ['preclinical', 'early_phase_1', 'phase_1', 'phase_1_2', 'phase_2', 'phase_2_3', 'phase_3'] as const;
 const V4_TAS = ['oncology', 'immunology', 'neurology', 'metabolic', 'infectious_disease', 'rare_disease', 'cardiovascular', 'hematology', 'respiratory', 'ophthalmology', 'dermatology', 'gastroenterology'] as const;
@@ -305,6 +344,8 @@ export interface FeatureAsset {
   regulatory_designations?: string[] | null;
   originator_region?: string | null;
   owner_type?: string | null;
+  /** Molecular target (v8 competition features). */
+  target?: string | null;
 }
 
 export interface FinancialRow {
@@ -452,6 +493,8 @@ export interface FeatureBundle {
   grants?: GrantFeatureRow[];
   /** Deal-derived company signals (v7 activity features; undefined = not loaded → features null). */
   dealRecords?: DealRecordRow[];
+  /** Program universe by first trial date (v8 competition features; shared; undefined = not loaded → null). */
+  programEntries?: ProgramEntryIndex | null;
   /** table → error; features that read a failed table are null. */
   sourceErrors: Record<string, string>;
 }
@@ -942,6 +985,7 @@ export function buildFeatureVector(bundle: FeatureBundle, asOf: Date): FeatureVe
 
   Object.assign(values, buildCandidateFeatures(bundle, asOf, values, addEvidence));
   Object.assign(values, buildActivityFeatures(bundle, asOf, addEvidence));
+  Object.assign(values, buildCompetitionFeatures(asset, bundle.programEntries, asOf));
 
   // Completeness counts evidence features only; the v4 transforms and indicators are always present.
   let present = 0;
@@ -1133,6 +1177,8 @@ export interface FetchBundleOptions {
    * rebuild stores them for future candidates.
    */
   includeActivity?: boolean;
+  /** v8: program universe index (fetchProgramEntryIndex), attached to every bundle. */
+  programEntries?: ProgramEntryIndex | null;
 }
 
 export interface FetchBundlesResult {
@@ -1215,7 +1261,11 @@ export async function fetchFeatureBundles(
   const idToGroup = new Map(groups.filter(g => g.company_id).map(g => [g.company_id as string, g] as const));
 
   const bundles = new Map<string, FeatureBundle>();
-  for (const a of allAssets) bundles.set(a.id, emptyFeatureBundle(a));
+  for (const a of allAssets) {
+    const b = emptyFeatureBundle(a);
+    if (opts.programEntries !== undefined) b.programEntries = opts.programEntries;
+    bundles.set(a.id, b);
+  }
   const sourceErrorCounts: Record<string, number> = {};
   const failSource = (table: string, message: string, group?: CompanyGroup) => {
     const targets = group ? group.assets : allAssets;

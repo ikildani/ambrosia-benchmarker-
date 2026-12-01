@@ -48,10 +48,12 @@ import { createHash } from 'crypto';
 import { logRadarRun, deriveRunStatus } from '@/lib/radar/run-log';
 import type { ScoreFactorContribution, ScoreDriver, ScoreInterval } from '@/lib/radar/types';
 import { intervalFromBins, topDrivers, type CalibrationBin } from '@/lib/radar/score-presentation';
+import { fetchProgramEntryIndex, COMPETITION_FEATURE_NAMES, type ProgramEntryIndex } from '@/lib/radar/backtest/competition';
 import {
   FEATURE_SPECS,
   buildFeatureVector,
   fetchFeatureBundles,
+  ACTIVITY_FEATURE_NAMES,
   type CompanyGroup,
   type FeatureBundle,
   type FeatureName,
@@ -141,6 +143,8 @@ export interface AssetForScoring {
   first_posted_date?: string | null;
   originator_region?: string | null;
   owner_type?: string | null;
+  /** v8 competition features. */
+  target?: string | null;
 }
 
 export type Trend = 'surging' | 'rising' | 'stable' | 'cooling' | 'declining';
@@ -1892,7 +1896,7 @@ export const MAX_RUN_LIMIT = 10_000;
 const WAVE_TARGET_ASSETS = 120;
 
 const ASSET_COLUMNS =
-  'id, company_id, company_name, asset_name, asset_aliases, modality, therapeutic_area, indication_category, indication_specific, phase, trial_status, partnership_status, nct_ids, trial_count, confidence_score, licensing_intent_score, regulatory_designations, territory_rights_available, first_posted_date, originator_region';
+  'id, company_id, company_name, asset_name, asset_aliases, modality, therapeutic_area, indication_category, indication_specific, phase, trial_status, partnership_status, nct_ids, trial_count, confidence_score, licensing_intent_score, regulatory_designations, territory_rights_available, first_posted_date, originator_region, target';
 
 function zeroByFactor(): Record<SignalType, number> {
   return Object.fromEntries(SIGNAL_TYPES.map(t => [t, 0])) as Record<SignalType, number>;
@@ -2077,6 +2081,18 @@ export async function detectLicensingSignals(
   const taCountCache = new Map<string, { count: number | null; error?: string }>();
   const terminationCache = new Map<string, { rows: TrialRow[]; error?: string }>();
 
+  // v8: the activity and competition sources are read only when the active model uses them.
+  const modelUsesActivity = !!modelParams?.feature_names.some(n => (ACTIVITY_FEATURE_NAMES as readonly string[]).includes(n));
+  let programEntries: ProgramEntryIndex | null | undefined;
+  if (modelParams?.feature_names.some(n => (COMPETITION_FEATURE_NAMES as readonly string[]).includes(n))) {
+    const res = await fetchProgramEntryIndex(supabase);
+    programEntries = res.index;
+    if (res.error) {
+      errors.push(`program index (competition features null): ${res.error}`);
+      featureSourceErrors.program_index = (featureSourceErrors.program_index ?? 0) + 1;
+    }
+  }
+
   for (const wave of waves) {
     if (Date.now() - startTime > MAX_RUNTIME_MS) { timedOut = true; break; }
 
@@ -2126,6 +2142,7 @@ export async function detectLicensingSignals(
         try {
           const fetched = await fetchFeatureBundles(supabase, Array.from(groups.values()), {
             asOf: now, historyMonths: 36, includePublications: false, terminationCache,
+            includeActivity: modelUsesActivity, programEntries,
           });
           featureBundles = fetched.bundles;
           for (const [table, count] of Object.entries(fetched.sourceErrorCounts)) {

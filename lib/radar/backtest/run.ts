@@ -36,10 +36,12 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { buildCompetitionFeatures, fetchProgramEntryIndex, COMPETITION_FEATURE_NAMES, type ProgramEntryIndex } from '@/lib/radar/backtest/competition';
 import { logRadarRun, deriveRunStatus } from '@/lib/radar/run-log';
 import {
-  FEATURE_VERSION, FEATURE_SPECS, CANDIDATE_FEATURE_SPECS, MODEL_FEATURE_NAMES,
-  buildFeatureVector, fetchFeatureBundles,
+  FEATURE_VERSION, FEATURE_SPECS, CANDIDATE_FEATURE_SPECS, MODEL_FEATURE_NAMES, NEUTRAL_MISSING_FEATURES,
+  buildFeatureVector, fetchFeatureBundles, buildActivityFeatures, ACTIVITY_FEATURE_NAMES,
+  type DealRecordRow,
   type FeatureAsset, type FeatureBundle, type CompanyGroup, type TrialRow,
 } from '@/lib/radar/backtest/features';
 import {
@@ -807,7 +809,89 @@ async function loadSnapshots(supabase: SupabaseClient, featureVersion: string): 
   return out;
 }
 
-export interface GamSettings { learningRate: number; lambda: number; maxBins: number; maxRounds: number; patience: number; minChildWeightShare: number }
+// ── v8: point-in-time features added to stored snapshots in memory ──
+
+export interface AugmentAsset {
+  id: string;
+  target?: string | null;
+  indication_category?: string | null;
+  modality?: string | null;
+  first_posted_date?: string | null;
+}
+
+/**
+ * Fill the v8 competition and activity features on loaded snapshot rows that lack them (pure).
+ * Uses the same builders as buildFeatureVector at each row's as_of, so a row augmented here equals
+ * the row a v8 snapshot rebuild would store. Rows that already carry a feature keep it.
+ * `index` / `dealRecordsByCompany` null = source unavailable → those features stay null.
+ */
+export function augmentRowsInMemory(
+  rows: LoadedSnapshot[],
+  assetsById: ReadonlyMap<string, AugmentAsset>,
+  index: ProgramEntryIndex | null,
+  dealRecordsByCompany: ReadonlyMap<string, DealRecordRow[]> | null,
+): { competition: number; activity: number } {
+  let competition = 0;
+  let activity = 0;
+  for (const r of rows) {
+    const asOf = new Date(`${r.as_of}T00:00:00Z`);
+    if (index && typeof r.features.comp_ind_programs !== 'number' && typeof r.features.comp_target_programs !== 'number') {
+      const a = assetsById.get(r.asset_id);
+      if (a) { Object.assign(r.features, buildCompetitionFeatures(a, index, asOf)); competition++; }
+    }
+    if (dealRecordsByCompany && r.company_id && typeof r.features.in_licensing_36m !== 'number') {
+      const act = buildActivityFeatures({ dealRecords: dealRecordsByCompany.get(r.company_id) ?? [], sourceErrors: {} }, asOf);
+      for (const n of ACTIVITY_FEATURE_NAMES) if (n !== 'sbir_awards_36m' && n !== 'log_sbir_usd_36m') r.features[n] = act[n];
+      activity++;
+    }
+  }
+  return { competition, activity };
+}
+
+/** Load what augmentRowsInMemory needs, only for the feature families `names` uses. Errors are returned. */
+export async function augmentSnapshots(supabase: SupabaseClient, rows: LoadedSnapshot[], names: readonly string[]): Promise<{ notes: string[]; errors: string[] }> {
+  const notes: string[] = [];
+  const errors: string[] = [];
+  const needComp = names.some(n => (COMPETITION_FEATURE_NAMES as readonly string[]).includes(n));
+  const needAct = names.some(n => (ACTIVITY_FEATURE_NAMES as readonly string[]).includes(n));
+  if (!needComp && !needAct) return { notes, errors };
+  let index: ProgramEntryIndex | null = null;
+  const assetsById = new Map<string, AugmentAsset>();
+  if (needComp) {
+    const res = await fetchProgramEntryIndex(supabase);
+    if (res.error) errors.push(`program index: ${res.error}`);
+    index = res.index;
+    const ids = Array.from(new Set(rows.map(r => r.asset_id)));
+    for (const batch of chunk(ids, 200)) {
+      const { data, error } = await supabase.from('clinical_assets').select('id, target, indication_category, modality, first_posted_date').in('id', batch);
+      if (error) { errors.push(`augment assets: ${error.message}`); index = null; break; }
+      for (const a of (data ?? []) as AugmentAsset[]) assetsById.set(a.id, a);
+    }
+  }
+  let dealRecs: Map<string, DealRecordRow[]> | null = null;
+  if (needAct) {
+    dealRecs = new Map();
+    const cos = Array.from(new Set(rows.map(r => r.company_id).filter((c): c is string => !!c)));
+    outer: for (const batch of chunk(cos, 150)) {
+      for (let from = 0; ; from += ASSET_PAGE) {
+        const { data, error } = await supabase.from('company_intent_signals').select('company_id, signal_type, observed_at')
+          .eq('source_type', 'deal_record').in('company_id', batch).order('id').range(from, from + ASSET_PAGE - 1);
+        if (error) { errors.push(`augment deal records: ${error.message}`); dealRecs = null; break outer; }
+        for (const d of (data ?? []) as (DealRecordRow & { company_id: string })[]) {
+          const l = dealRecs.get(d.company_id) ?? [];
+          l.push(d);
+          dealRecs.set(d.company_id, l);
+        }
+        if ((data?.length ?? 0) < ASSET_PAGE) break;
+      }
+    }
+  }
+  const n = augmentRowsInMemory(rows, assetsById, index, dealRecs);
+  notes.push(`v8 features added in memory: competition on ${n.competition} rows (${index?.programs ?? 0} programs indexed), activity on ${n.activity} rows`);
+  return { notes, errors };
+}
+
+export interface GamSettings { learningRate: number; lambda: number; maxBins: number; maxRounds: number; patience: number; minChildWeightShare: number; /** v8: training-row weight halves every this many months before TRAIN_TO (0 = off). */ recencyHalfLifeMonths?: number }
 
 /**
  * Boosting settings. Rounds are chosen by early stopping on the 2024-H2 slice; the rest were
@@ -818,7 +902,17 @@ export interface GamSettings { learningRate: number; lambda: number; maxBins: nu
  * 2024-H2 validation slice from {0.000625, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.04}; every value in
  * 0.005..0.02 beat v5 on the 2025 test months, and the gain held on a purged split (train <= 2023-07).
  */
-export const GAM_SETTINGS: Readonly<GamSettings> = { learningRate: 0.1, lambda: 1, maxBins: 24, maxRounds: 800, patience: 60, minChildWeightShare: 0.01 };
+export const V6_GAM_SETTINGS: Readonly<GamSettings> = { learningRate: 0.1, lambda: 1, maxBins: 24, maxRounds: 800, patience: 60, minChildWeightShare: 0.01 };
+
+/**
+ * v8 candidate (Dec 2026): v6 settings plus a 12-month recency half-life on training rows. Chosen
+ * with the v8 features on the development split (train <= 2022-12, test 2023-H2), never on the
+ * 2025 test months. It failed the bootstrap gate, so it is not the default.
+ */
+export const V8_GAM_SETTINGS: Readonly<GamSettings> = { ...V6_GAM_SETTINGS, recencyHalfLifeMonths: 12 };
+
+/** Settings the train phase uses (the active recipe). */
+export const GAM_SETTINGS: Readonly<GamSettings> = V6_GAM_SETTINGS;
 
 /**
  * Features zeroed when an incumbent v3/v4 model is re-scored on v5 snapshots. availability reads
@@ -826,6 +920,13 @@ export const GAM_SETTINGS: Readonly<GamSettings> = { learningRate: 0.1, lambda: 
  * leak instead of on what it saw in training (a constant 1.0).
  */
 const INCUMBENT_NEUTRALIZED: ReadonlySet<string> = new Set(['availability']);
+
+/** Exponential recency weight of a training row relative to TRAIN_TO (1 when off). */
+export function recencyWeight(asOf: string, halfLifeMonths: number): number {
+  if (!(halfLifeMonths > 0)) return 1;
+  const months = (Date.parse(`${TRAIN_TO}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / (365.25 * 86_400_000 / 12);
+  return Math.pow(0.5, Math.max(0, months) / halfLifeMonths);
+}
 
 export interface TrainOutcome {
   params: ModelParams;
@@ -845,10 +946,14 @@ export function trainAndEvaluate(
   rows: readonly LoadedSnapshot[],
   version: string,
   now: Date,
-  opts: { featureNames?: readonly string[]; settings?: Partial<GamSettings> } = {},
+  opts: { featureNames?: readonly string[]; settings?: Partial<GamSettings>; neutralMissing?: readonly string[] } = {},
 ): TrainOutcome {
   const names = [...(opts.featureNames ?? MODEL_FEATURE_NAMES)];
-  const settings = { ...GAM_SETTINGS, ...(opts.settings ?? {}) };
+  const neutralSet = new Set(opts.neutralMissing ?? NEUTRAL_MISSING_FEATURES);
+  const neutralMissing = new Set(names.map((n, j) => (neutralSet.has(n) ? j : -1)).filter(j => j >= 0));
+  // Explicit settings are a complete recipe over the v6 defaults (recency off unless given), so
+  // retraining a v6 incumbent never inherits the v8 recency weighting.
+  const settings: GamSettings = opts.settings ? { ...V6_GAM_SETTINGS, recencyHalfLifeMonths: 0, ...opts.settings } : { ...GAM_SETTINGS };
   const train = rows.filter(r => r.as_of <= TRAIN_TO);
   const calib = rows.filter(r => r.as_of > TRAIN_TO && r.as_of <= CALIB_TO);
   // Training and early stopping keep every population row; only the ranking is restricted to what the feed shows.
@@ -866,8 +971,9 @@ export function trainAndEvaluate(
     maxRounds: settings.maxRounds,
     patience: settings.patience,
     minChildWeightShare: settings.minChildWeightShare,
-    rowWeights: train.map(r => r.weight),
+    rowWeights: train.map(r => r.weight * recencyWeight(r.as_of, settings.recencyHalfLifeMonths ?? 0)),
     classWeightPos: 'balanced',
+    neutralMissing,
     valid: calib.length ? { X: calibX, y: calib.map(r => r.label), w: calib.map(r => r.weight) } : undefined,
   });
   // Training weights = class weight × (1 / sampling rate); ln(class weight) moves the intercept back
@@ -893,6 +999,8 @@ export function trainAndEvaluate(
     prior_correction: priorCorrection,
     model_type: 'gam',
     gam: fit.params,
+    train_settings: { ...settings },
+    neutral_missing: names.filter(n => neutralSet.has(n)),
   };
   notes.push(`additive boosted stumps: ${fit.rounds} rounds (lr ${settings.learningRate}, λ ${settings.lambda}, ${settings.maxBins} bins, leaf floor ${settings.minChildWeightShare} of weight), early stopping on ${calib.length} rows of ${TRAIN_TO.slice(0, 7)}..${CALIB_TO.slice(0, 7)}`);
 
@@ -984,8 +1092,13 @@ async function runTrainPhase(
   const stamp = now.toISOString().replace(/[-:T]/g, '').slice(0, 12);
   const version = `${MODEL_VERSION_PREFIX}.${stamp}`;
   // v7: purge rows that share an outcome with the test months before anything is fitted.
+  // v8: competition and activity features are point-in-time functions of the row's as_of; rows
+  // stored before v8 lack them, so they are added in memory with the same builders.
+  const augmented = await augmentSnapshots(supabase, rows, MODEL_FEATURE_NAMES);
+  errors.push(...augmented.errors);
   const { rows: trainRows, stats: purge } = purgeLabelOverlap(rows);
   const outcome = trainAndEvaluate(trainRows, version, now);
+  outcome.notes.push(...augmented.notes);
   outcome.notes.push(`feed visibility: ${visibility.hidden_assets} assets / ${visibility.hidden_rows} rows hidden by the default feed (trained on, not ranked)`);
   outcome.notes.push(`purge: ${purge.dropped_same_deal} same-deal + ${purge.dropped_same_program_positive} same-program positive + ${purge.dropped_embargo} embargo (${PURGE_EMBARGO_MONTHS} months) train/calibration rows dropped; ${purge.test_positive_deals} test deals`);
 
@@ -1005,14 +1118,16 @@ async function runTrainPhase(
     const active = await loadActiveModel(supabase);
     if (active) {
       let baseScore: Map<string, number>;
-      const sameRecipe = isGamModel(active) && active.feature_names.length === outcome.params.feature_names.length
+      const activeSettings = { ...V6_GAM_SETTINGS, ...(active.train_settings ?? {}) } as GamSettings;
+      const sameSettings = JSON.stringify(Object.entries(activeSettings).sort()) === JSON.stringify(Object.entries({ ...V6_GAM_SETTINGS, ...GAM_SETTINGS }).sort());
+      const sameRecipe = isGamModel(active) && sameSettings && active.feature_names.length === outcome.params.feature_names.length
         && active.feature_names.every((n, i) => n === outcome.params.feature_names[i]);
       if (sameRecipe) {
         // Same feature set and settings: the candidate IS the incumbent's recipe on purged rows.
         incumbent = { ...outcome.monthly, version: `${active.version} (recipe retrained on purged rows = this candidate)` };
         baseScore = candScore;
       } else if (isGamModel(active)) {
-        const base = trainAndEvaluate(trainRows, `${active.version}.purged`, now, { featureNames: active.feature_names });
+        const base = trainAndEvaluate(trainRows, `${active.version}.purged`, now, { featureNames: active.feature_names, settings: activeSettings, neutralMissing: active.neutral_missing ?? [] });
         incumbent = { ...base.monthly, version: `${active.version} (recipe retrained on purged rows)` };
         baseScore = new Map(base.testPredictions.map(p => [testKey(p), p.prediction] as const));
       } else {
