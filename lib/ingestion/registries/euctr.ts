@@ -278,7 +278,8 @@ function interventionsOf(t: EuctrTrial): RegistryIntervention[] {
   const ordered = [...t.imps.filter(i => i.role === 'experimental' && i.authorised === false), ...t.imps.filter(i => i.role === 'experimental' && i.authorised !== false), ...t.imps.filter(i => i.role !== 'experimental')];
   for (const imp of ordered) {
     const label = impLabel(imp);
-    if (!label || /placebo/i.test(label)) continue;
+    // Placeholders typed into the product fields ("refer to SPC", "see IMPD", "N/A") are not products.
+    if (!label || /placebo/i.test(label) || /^(refer|see|please refer|as per|according to|for (further )?(details|information))\b|^(n\/?a|not applicable|none|tbd|to be (determined|confirmed))$/i.test(label.trim())) continue;
     // One intervention per product: strengths and formulations of one code collapse onto it.
     const code = impCode(imp);
     const key = (code ? code.replace(/[^a-z0-9]/gi, '').replace(/^([a-z]+\d+).*$/i, '$1') : label).toLowerCase();
