@@ -22,15 +22,27 @@ Separate fits for ln(upfront, $M) and ln(total deal value, $M):
     mu + stage + deal type + stage x deal type + area + stage x area + modality + territory
        + licensee tier (top-20 pharma or not) + China-based licensor + platform / multi-asset
        + deal-family (licensing vs acquisition) versions of stage, area, territory and licensee tier
-       + linear year trend
+       + (linear year trend + per-stage trend deviation) x year          [dtm-1.1]
 
 Every effect is a partially pooled (ridge / Gaussian random-effect) estimate fitted by backfitting: a level with n
 recency-weighted deals moves n / (n + lambda) of the way to its own mean residual. Hyperparameters (lambda for main
 effects and interactions, recency half-life, trend on/off) are chosen on the training data only, by grouped 5-fold
 CV plus a forward split. The trend is extrapolated at most one year past the last training deal.
 
+dtm-1.1 (Dec 2026) adds a **per-stage trend deviation**, ridge-shrunk toward the common trend (lambda pseudo-deals of
+average leverage, `stageTrendLambda`). Grouped CV cannot judge a trend (it interpolates between years), so lambda is
+chosen from {off, 3, 10, 30} on one-year-ahead forecasts of the last three years *inside* the training window
+(`forwardScore` in `lib/valuation/fit.ts`). On the 2017-2024 window it picks 30; the fitted extra slope is about
++11%/yr for preclinical and -9%/yr for discovery against a common +1.8%/yr (full-data fit: common +5.6%/yr upfront,
+preclinical +12%/yr extra). That matches what BD teams saw: preclinical licensing upfronts of $100-350M from top-20
+licensees (Gubra -> AbbVie, LEO -> Gilead, Sino Bio -> AstraZeneca, SanegeneBio -> Genentech) that the flat trend
+priced at $15-30M.
+
 Ranges: P10 / P25 / P50 / P75 / P90 come from out-of-fold residuals of the training data, scaled per stage and deal
-type (shrunk toward the overall scale), so the band is calibrated on deals the fit did not see. A second
+type (shrunk toward the overall scale), so the band is calibrated on deals the fit did not see. Since dtm-1.1 the
+standardized quantiles are **weighted split-conformal**: each out-of-fold residual is weighted by its age with a
+2-year half-life (`calibrationHalfLife`), the standard fix when exchangeability fails under drift (Barber, Candes,
+Ramdas & Tibshirani 2023, "Conformal prediction beyond exchangeability"). The scales stay unweighted. A second
 calibration is stored for predictions made without the counterparty answer, which miss by more.
 
 Upfronts (and acquisition totals) are constrained to be non-decreasing from Phase 1 to Phase 3 for the same profile.
@@ -66,7 +78,7 @@ existing allocations.
 Caveats, measured:
 - The previous calculator's calibration rows were fitted on deals that include the test years, which favors it.
 - 2025-2026 deals were larger than the earlier trend: every method prices them low on average (the model's median
-  upfront bias is about x0.75). Preclinical upfronts and company acquisitions carry most of that shift.
+  upfront bias was about x0.75 in dtm-1.0 and x0.78 in dtm-1.1). Preclinical upfronts and company acquisitions carry most of that shift.
 
 Results: `data/backtest/valuation-benchmark-report.json` (full, by segment) and `data/deal-term-accuracy.json`
 (headline numbers read by the calculator and `/accuracy`).
@@ -82,3 +94,87 @@ out-of-sample median log error rises by more than 0.03, if it stops beating the 
     npx tsx scripts/valuation-benchmark.ts --write --segments
 
 Commit the fixture, coefficients, report and summary together, and update the golden values in the same PR.
+
+## Scorecard (`lib/valuation/scorecard.ts`, `scripts/deal-term-scorecard.ts`)
+
+One 0-100 number with the discipline of the Search & Evaluation scorecard (`lib/radar/qa/scorecard.ts`): each metric
+is linear between a strict "poor" anchor (0) and a "world-class" anchor (100), clamped; a metric below its minimum
+sample, or not measurable, scores 0. Dimension = mean of its metrics; overall = weighted mean. Every number is
+computed on deals the fit never saw, with hyperparameters re-tuned inside each training window:
+
+- **Time split**: fit on deals announced through 2024-12-31, test on 2025-2026.
+- **Rolling origin**: for each year Y in 2021-2026, fit on deals before Y, test on Y; pooled.
+- **Scope**: deals the live calculator can take as inputs (one of its 12 areas, a known stage, a deal type it
+  offers). Each test deal is priced twice: with the deal-context answers (counterparty tier, licensor origin,
+  platform scope) and without them, as a user who skips those questions would see it.
+
+| Dimension (weight) | Metric | Poor (0) | World-class (100) |
+|---|---|---|---|
+| Accuracy (35%) | Median abs. log error, upfront / total, time split, with and without deal context; same on the rolling origin | x4.0 | x1.5 |
+| Calibration (20%) | P10-P90 coverage distance from 80%, time split and rolling origin | 15 pts | 2 pts |
+| | Share below P10 / above P90, distance from 10% (each tail separately) | 10 pts | 2 pts |
+| | Sharpness: median P90/P10, scored only while coverage is 72-88% | x100 | x5 |
+| Segments (20%) | Upfront median abs. log error: preclinical, Phase 1, 2, 3, acquisitions, acquisitions without the acquirer, China-originated, platform / collaboration (min 15 deals each) | x4.0 | x1.5 |
+| Recency (10%) | abs. median log error on the latest test year (upfront, total) and over the rolling origin | x2.0 off | x1.1 off |
+| rNPV engine (5%) | rNPV engine upfront miss on the time split (comparables pool = training deals only) | x4.0 | x1.5 |
+| Inputs (10%) | Share of all primary-sourced deals in the snapshot the calculator can price | 50% | 95% |
+
+Why these anchors:
+
+- **x4.0 = poor.** One global median for every deal misses 2025-26 upfronts by x3.7 and a stage median by x4.3
+  (time split, same deals). A calculator no better than that carries no information.
+- **x1.5 = world-class.** Valuation by multiples for *public* companies, with audited financials and liquid prices,
+  has a median absolute error of about 25% (Alford 1992; Liu, Nissim & Thomas 2002), i.e. x1.25-1.3. A private
+  licensing negotiation carries more idiosyncrasy (competitive tension, the licensor's cash runway, data-room
+  findings), so a strong BD team with full asset knowledge landing within +/-50% for the typical deal is the
+  practical ceiling. No deal-term product we know of publishes a better out-of-sample figure.
+- **Calibration.** A P10-P90 band should hold 80% of outcomes with 10% in each tail; with ~1,200 scored intervals
+  the sampling error is about +/-1.2 pts, so 2 pts is "indistinguishable from perfect". Tails are scored separately
+  because a band can hit 80% while missing all on one side (dtm-1.0: 6% below, 16% above).
+- **Sharpness.** x5 is the width a calibrated forecaster with a x1.5 typical miss would have (normal residual,
+  sigma = ln 1.5 / 0.674); x100 is roughly the unconditional spread of upfronts. Width counts only while coverage
+  stays near 80%, so narrowing the band cannot buy points.
+- **Recency.** A systematic x2 miss on the latest year means the model is pricing a different market; within
+  x1.1 is below what the test sample can resolve.
+- **Inputs.** Deals the calculator cannot take (an area it does not offer, or a record without a stage) are deals
+  it cannot help with; 95% would leave only genuinely unusual records out.
+
+Runs are persisted to `data/deal-term-scorecard.json` (latest run with raw stats and every metric, plus history) and
+shown on /accuracy. `npx tsx scripts/deal-term-scorecard.ts --write` refreshes it; `--legacy` scores the dtm-1.0
+procedure for comparisons.
+
+### dtm-1.0 -> dtm-1.1, measured (fixture 2026-11-30, same harness)
+
+| Metric | dtm-1.0 | dtm-1.1 |
+|---|---|---|
+| **Overall** | **46.5** | **50.2** |
+| Upfront typical miss, 2025-26, context given | x2.81 | x2.61 |
+| Total typical miss, 2025-26, context given | x2.39 | x2.25 |
+| Upfront, counterparty not given | x3.32 | x3.31 |
+| Total, counterparty not given | x2.98 | x2.62 |
+| Rolling origin upfront / total | x2.96 / x2.25 | x2.94 / x2.23 |
+| P10-P90 coverage (below / above) | 78.2% (6.1% / 15.7%) | 80.8% (5.7% / 13.5%) |
+| Preclinical upfront | x5.32 | x3.83 |
+| Platform / collaboration upfront | x2.93 | x2.48 |
+| China-originated upfront | x2.84 | x3.03 (worse) |
+| Acquisitions upfront (acquirer given / not) | x3.98 / x8.68 | x3.85 / x8.68 |
+| Latest-year (2026) bias, upfront / total | 32% low / 25% low | 36% low / 16% low |
+| 2025-26 median bias, upfront / total | x0.75 / x0.78 | x0.78 / x0.83 |
+
+Tried and rejected (each failed to improve the time split, or improved one target while hurting the other; numbers
+on the fixed dtm-1.0 hyperparameters):
+
+- Market-cycle level shift (shrunken mean residual of the last 1-2 training years), chosen on in-window forward
+  splits: the selection picked "off" for the time split; no change.
+- One-year-ahead ("forward") conformal calibration instead of out-of-fold: coverage unchanged, upfront miss
+  x2.81 -> x2.90.
+- Three-level counterparty tier (top 20 / other large groups / smaller): total x2.39 -> x2.24 and acquisitions
+  x3.98 -> x3.30, but upfront x2.81 -> x2.89 and China-originated x2.84 -> x3.83. Not shipped.
+- Averaging an unknown counterparty over the deal family's own tier mix, and pricing it as a mixture of per-tier
+  predictions: no gain (x3.32 -> x3.34 / x3.51 upfront without counterparty).
+- Stage x modality and area x modality interaction cells: total better, rolling-origin upfront worse.
+- Trend deviations by deal family, or by stage x family: worse than by stage.
+
+Still open, measured: the 2026 upfront level (36% low on the time split; 9% low on the rolling origin, which is the
+horizon production actually forecasts), China-originated deals, and acquisitions without the acquirer (x8.7: the
+buyer's size decides an acquisition price, and nothing else the calculator asks substitutes for it).

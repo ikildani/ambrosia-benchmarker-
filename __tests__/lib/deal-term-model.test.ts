@@ -115,19 +115,42 @@ describe('fitAdditive', () => {
   });
 });
 
+describe('stage trend and weighted calibration', () => {
+  it('the committed model carries a per-stage trend and its calibration half-life', () => {
+    expect(M.hyper.stageTrendLambda).toBeGreaterThan(0);
+    expect(M.hyper.calibrationHalfLife).toBe(2);
+    expect(M.upfront.trend?.byStage?.preclinical).toBeGreaterThan(0);
+  });
+
+  it('a per-stage slope is recovered and shrunk toward the common trend', () => {
+    const rows = [];
+    for (let i = 0; i < 400; i++) {
+      const stage = i % 2 === 0 ? 'preclinical' : 'phase2';
+      const year = 2017 + (i % 9);
+      const slope = stage === 'preclinical' ? 0.2 : 0;
+      rows.push({ f: { stage, ta: 'oncology', modality: 'antibody', dealType: 'license', territory: 'global', licenseeTier: 'other', chinaLicensor: false, multiAsset: false, year }, y: 3 + slope * (year - 2021), w: 1 });
+    }
+    const fit = fitAdditive(rows as never, { lambdaMain: 5, lambdaInteraction: 30, trend: true, stageTrendLambda: 10 });
+    const dev = fit.trend!.byStage!;
+    expect(fit.trend!.slope + dev.preclinical).toBeGreaterThan(0.15);
+    expect(fit.trend!.slope + dev.preclinical).toBeLessThanOrEqual(0.2001);
+    expect(Math.abs(fit.trend!.slope + dev.phase2)).toBeLessThan(0.05);
+  });
+});
+
 describe('committed model: golden predictions', () => {
   const r2 = (x: number) => Math.round(x * 100) / 100;
   const golden: Array<[PartialFeatures, { u: number[]; t: number[]; n: number; c: string }]> = [
     [{ stage: 'phase2', ta: 'oncology', modality: 'adc', dealType: 'license', territory: 'global' },
-      { u: [9.21, 98.46, 635.05], t: [152.97, 1204.06, 4107.35], n: 39, c: 'high' }],
+      { u: [9.12, 92.67, 580.34], t: [162.07, 1203.9, 3721.29], n: 39, c: 'high' }],
     [{ stage: 'phase2', ta: 'oncology', modality: 'adc', dealType: 'license', territory: 'global', licenseeTier: 'top20', chinaLicensor: true, multiAsset: false },
-      { u: [50.49, 348.98, 1525.87], t: [511.63, 2985.55, 9610.79], n: 39, c: 'high' }],
+      { u: [46.58, 313.99, 1358.3], t: [530.8, 2736.51, 8482.51], n: 39, c: 'high' }],
     [{ stage: 'preclinical', ta: 'immunology', modality: 'bispecific', dealType: 'collaboration', territory: 'global', licenseeTier: 'other' },
-      { u: [3.12, 27.93, 148.71], t: [75.17, 655.91, 2756.7], n: 40, c: 'high' }],
+      { u: [5.15, 43.29, 221.82], t: [121.18, 893.07, 3542.15], n: 40, c: 'high' }],
     [{ stage: 'phase3', ta: 'neurology', modality: 'smallMolecule', dealType: 'license', territory: 'china' },
-      { u: [5.68, 47.98, 257.07], t: [46.12, 337.41, 1101.99], n: 15, c: 'high' }],
+      { u: [5.99, 48.5, 253.72], t: [46.68, 326.61, 976.13], n: 15, c: 'high' }],
     [{ stage: 'approved', ta: 'rareDisease', modality: 'geneTherapy', dealType: 'acquisition_company', territory: 'global', licenseeTier: 'top20' },
-      { u: [275.92, 6995.16, 59613.24], t: [275.92, 6995.16, 59613.24], n: 12, c: 'medium' }],
+      { u: [278.14, 5413.68, 41652.76], t: [281.1, 5413.68, 41652.76], n: 12, c: 'medium' }],
   ];
 
   it.each(golden)('%j', (f, want) => {

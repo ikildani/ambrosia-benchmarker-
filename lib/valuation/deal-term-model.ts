@@ -3,7 +3,7 @@
  * value, with calibrated P10-P90 ranges.
  *
  *   ln(value, $M) = mu + stage + dealType + stage x dealType + TA + stage x TA + modality + territory
- *                   + licensee tier + China licensor + multi-asset + residual
+ *                   + licensee tier + China licensor + multi-asset + (trend + stage trend) x year + residual
  *
  * Each effect is shrunk toward zero in proportion to how few (recency-weighted) deals sit behind it: a level with n
  * deals moves n / (n + lambda) of the way to its own mean residual. That is the posterior mean of a Gaussian random
@@ -40,6 +40,16 @@ export interface Hyper {
   trend: boolean;
   /** Let stage / area / territory / counterparty effects differ by deal family (licensing-type vs acquisition). */
   familyEffects?: boolean;
+  /**
+   * Per-stage deviation from the common time trend (market cycle by stage: preclinical upfronts inflated faster than
+   * late-stage ones), ridge-shrunk with this many pseudo-deals of average leverage. null / 0 = off.
+   */
+  stageTrendLambda?: number | null;
+  /**
+   * Interval calibration weights: out-of-fold residuals weighted by age with this half-life in years (weighted
+   * split-conformal for a drifting market). null / absent = unweighted.
+   */
+  calibrationHalfLife?: number | null;
 }
 
 export interface FactorFit {
@@ -59,7 +69,7 @@ export interface Quantiles { p10: number; p25: number; p50: number; p75: number;
 export const TREND_EXTRAPOLATION_YEARS = 1;
 
 /** Linear trend in log value per year: + slope x (year - center), year capped at maxYear + TREND_EXTRAPOLATION_YEARS. */
-export interface TrendFit { slope: number; center: number; maxYear: number }
+export interface TrendFit { slope: number; center: number; maxYear: number; byStage?: Record<string, number> }
 
 export interface TargetFit {
   mu: number;
@@ -142,7 +152,10 @@ function effectOf(fit: FactorFit, level: string | undefined, prefix = ''): numbe
 
 export function linearPredictor(fit: Pick<TargetFit, 'mu' | 'factors' | 'trend'>, f: PartialFeatures): number {
   let y = fit.mu;
-  if (fit.trend) y += fit.trend.slope * (Math.min(f.year ?? fit.trend.maxYear, fit.trend.maxYear + TREND_EXTRAPOLATION_YEARS) - fit.trend.center);
+  if (fit.trend) {
+    const x = Math.min(f.year ?? fit.trend.maxYear, fit.trend.maxYear + TREND_EXTRAPOLATION_YEARS) - fit.trend.center;
+    y += (fit.trend.slope + (fit.trend.byStage?.[f.stage] ?? 0)) * x;
+  }
   for (const factor of ALL_FACTORS) {
     const ff = fit.factors[factor];
     if (ff) y += effectOf(ff, levelOf(f, factor), factor === 'family:licenseeTier' ? `${dealFamily(f.dealType)}|` : '');
@@ -151,7 +164,11 @@ export function linearPredictor(fit: Pick<TargetFit, 'mu' | 'factors' | 'trend'>
 }
 
 /** Backfitting of the shrunken additive model. Deterministic: fixed factor order and iteration count. */
-export function fitAdditive(rows: FitRow[], hyper: Pick<Hyper, 'lambdaMain' | 'lambdaInteraction' | 'trend' | 'familyEffects'>, iterations = 40): Pick<TargetFit, 'mu' | 'factors' | 'n' | 'trend'> {
+export function fitAdditive(
+  rows: FitRow[],
+  hyper: Pick<Hyper, 'lambdaMain' | 'lambdaInteraction' | 'trend' | 'familyEffects' | 'stageTrendLambda'>,
+  iterations = 40,
+): Pick<TargetFit, 'mu' | 'factors' | 'n' | 'trend'> {
   const sw = rows.reduce((s, r) => s + r.w, 0);
   const mu = rows.reduce((s, r) => s + r.w * r.y, 0) / sw;
   const center = rows.reduce((s, r) => s + r.w * r.f.year, 0) / sw;
@@ -159,6 +176,8 @@ export function fitAdditive(rows: FitRow[], hyper: Pick<Hyper, 'lambdaMain' | 'l
   const xs = rows.map((r) => r.f.year - center);
   const sxx = rows.reduce((s, r, i) => s + r.w * xs[i] * xs[i], 0);
   const trendC = new Float64Array(rows.length);
+  const stageTC = new Float64Array(rows.length);
+  const byStage: Record<string, number> = {};
   let slope = 0;
   const factors = {} as Record<FactorName, FactorFit>;
   const levels: Record<string, string[]> = {};
@@ -172,33 +191,41 @@ export function fitAdditive(rows: FitRow[], hyper: Pick<Hyper, 'lambdaMain' | 'l
   }
   const contrib: Record<string, Float64Array> = {};
   for (const factor of ALL_FACTORS) contrib[factor] = new Float64Array(rows.length);
+  // Integer level codes per factor (first-seen order), so the inner loops avoid string-keyed lookups.
+  const codes: Record<string, { idx: Int32Array; names: string[] }> = {};
+  for (const factor of ALL_FACTORS) {
+    const names: string[] = []; const pos = new Map<string, number>();
+    const idx = new Int32Array(rows.length);
+    levels[factor].forEach((l, i) => { let j = pos.get(l); if (j === undefined) { j = names.length; pos.set(l, j); names.push(l); } idx[i] = j; });
+    codes[factor] = { idx, names };
+  }
   const fitted = new Float64Array(rows.length).fill(mu);
   for (let it = 0; it < iterations; it++) {
     for (const factor of ALL_FACTORS) {
       const lambda = INTERACTION_FACTORS.includes(factor) ? hyper.lambdaInteraction : hyper.lambdaMain;
       if (factor.startsWith('family:') && !hyper.familyEffects) continue;
       const c = contrib[factor];
-      const lv = levels[factor];
-      const num: Record<string, number> = {};
-      const den: Record<string, number> = {};
+      const { idx, names } = codes[factor];
+      const num = new Float64Array(names.length);
+      const den = new Float64Array(names.length);
       for (let i = 0; i < rows.length; i++) {
         const partial = rows[i].y - (fitted[i] - c[i]);
-        num[lv[i]] = (num[lv[i]] ?? 0) + rows[i].w * partial;
-        den[lv[i]] = (den[lv[i]] ?? 0) + rows[i].w;
+        num[idx[i]] += rows[i].w * partial;
+        den[idx[i]] += rows[i].w;
       }
-      const eff: Record<string, number> = {};
-      for (const l of Object.keys(num)) eff[l] = num[l] / (den[l] + lambda);
+      const eff = new Float64Array(names.length);
+      for (let j = 0; j < names.length; j++) eff[j] = num[j] / (den[j] + lambda);
       // Center (weighted) so mu stays the intercept.
       let m = 0;
-      for (let i = 0; i < rows.length; i++) m += rows[i].w * eff[lv[i]];
+      for (let i = 0; i < rows.length; i++) m += rows[i].w * eff[idx[i]];
       m /= sw;
-      for (const l of Object.keys(eff)) eff[l] -= m;
+      for (let j = 0; j < names.length; j++) eff[j] -= m;
       for (let i = 0; i < rows.length; i++) {
-        const v = eff[lv[i]];
+        const v = eff[idx[i]];
         fitted[i] += v - c[i];
         c[i] = v;
       }
-      factors[factor].effects = eff;
+      if (it === iterations - 1) factors[factor].effects = Object.fromEntries(names.map((l, j) => [l, eff[j]]));
     }
     if (hyper.trend && sxx > 0) {
       let sxy = 0;
@@ -209,6 +236,22 @@ export function fitAdditive(rows: FitRow[], hyper: Pick<Hyper, 'lambdaMain' | 'l
         fitted[i] += v - trendC[i];
         trendC[i] = v;
       }
+      if (hyper.stageTrendLambda) {
+        // Per-stage slope deviation, ridge-shrunk: lambda pseudo-deals of average leverage (sxx / sw each).
+        const tau = hyper.stageTrendLambda * (sxx / sw);
+        const num: Record<string, number> = {}; const den: Record<string, number> = {};
+        for (let i = 0; i < rows.length; i++) {
+          const st = rows[i].f.stage;
+          num[st] = (num[st] ?? 0) + rows[i].w * xs[i] * (rows[i].y - (fitted[i] - stageTC[i]));
+          den[st] = (den[st] ?? 0) + rows[i].w * xs[i] * xs[i];
+        }
+        for (const st of Object.keys(num)) byStage[st] = num[st] / (den[st] + tau);
+        for (let i = 0; i < rows.length; i++) {
+          const v = (byStage[rows[i].f.stage] ?? 0) * xs[i];
+          fitted[i] += v - stageTC[i];
+          stageTC[i] = v;
+        }
+      }
     }
   }
   // Fold any drift of the effects' weighted mean back into mu.
@@ -216,7 +259,7 @@ export function fitAdditive(rows: FitRow[], hyper: Pick<Hyper, 'lambdaMain' | 'l
   for (let i = 0; i < rows.length; i++) resid += rows[i].w * (rows[i].y - fitted[i]);
   return {
     mu: mu + resid / sw, factors, n: rows.length,
-    trend: hyper.trend ? { slope, center, maxYear } : null,
+    trend: hyper.trend ? { slope, center, maxYear, ...(hyper.stageTrendLambda ? { byStage } : {}) } : null,
   };
 }
 
@@ -230,6 +273,18 @@ export function quantile(sorted: number[], q: number): number {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
+/** Weighted quantile of values sorted ascending, interpolated between cumulative-weight midpoints. */
+export function weightedQuantile(sorted: Array<{ z: number; w: number }>, q: number): number {
+  const total = sorted.reduce((s, x) => s + x.w, 0);
+  let cum = 0;
+  const pos = sorted.map((x) => { const c = (cum + x.w / 2) / total; cum += x.w; return c; });
+  if (q <= pos[0]) return sorted[0].z;
+  for (let i = 1; i < sorted.length; i++) {
+    if (q <= pos[i]) return sorted[i - 1].z + (sorted[i].z - sorted[i - 1].z) * (q - pos[i - 1]) / (pos[i] - pos[i - 1]);
+  }
+  return sorted[sorted.length - 1].z;
+}
+
 /**
  * Residual scale and standardized quantiles from out-of-fold residuals. Per-stage and per-deal-type scale factors
  * are shrunk toward 1 with `k` pseudo-deals.
@@ -237,6 +292,11 @@ export function quantile(sorted: number[], q: number): number {
 export function calibrateResiduals(
   oof: Array<{ f: PartialFeatures; resid: number }>,
   k = 30,
+  /**
+   * Optional per-residual weights for the standardized quantiles (weighted split-conformal: weights decaying with
+   * age calibrate the band on the market's recent behavior). The scales stay unweighted.
+   */
+  weights?: number[],
 ): Pick<TargetFit, 'scale' | 'z'> {
   const g = oof.reduce((s, r) => s + Math.abs(r.resid), 0) / oof.length;
   const ratio = (pick: (f: PartialFeatures) => string) => {
@@ -250,6 +310,11 @@ export function calibrateResiduals(
   const byStage = ratio((f) => f.stage);
   const byDealType = ratio((f) => f.dealType);
   const scaleFor = (f: PartialFeatures) => g * (byStage[f.stage] ?? 1) * (byDealType[f.dealType] ?? 1);
+  if (weights) {
+    const zw = oof.map((r, i) => ({ z: r.resid / scaleFor(r.f), w: weights[i] })).sort((a, b) => a.z - b.z);
+    const wq = (p: number) => r6(weightedQuantile(zw, p));
+    return { scale: { global: r6(g), byStage, byDealType }, z: { p10: wq(0.1), p25: wq(0.25), p50: wq(0.5), p75: wq(0.75), p90: wq(0.9) } };
+  }
   const z = oof.map((r) => r.resid / scaleFor(r.f)).sort((a, b) => a - b);
   return {
     scale: { global: r6(g), byStage, byDealType },
@@ -279,7 +344,10 @@ export function roundFit<T extends Pick<TargetFit, 'mu' | 'factors' | 'trend'>>(
       ...(ff.mix ? { mix: Object.fromEntries(Object.entries(ff.mix).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, r6(v)])) } : {}),
     };
   }
-  const trend = fit.trend ? { slope: r6(fit.trend.slope), center: r6(fit.trend.center), maxYear: r6(fit.trend.maxYear) } : null;
+  const trend = fit.trend ? {
+    slope: r6(fit.trend.slope), center: r6(fit.trend.center), maxYear: r6(fit.trend.maxYear),
+    ...(fit.trend.byStage ? { byStage: Object.fromEntries(Object.entries(fit.trend.byStage).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, r6(v)])) } : {}),
+  } : null;
   return { ...fit, mu: r6(fit.mu), factors, trend };
 }
 
