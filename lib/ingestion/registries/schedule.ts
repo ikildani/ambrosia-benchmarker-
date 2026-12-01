@@ -14,8 +14,14 @@ export interface BacklogRegistry {
   rewalkDays: number;
 }
 
+// EU CTR walk paused (hours: []) Dec 1 2026: EU CTR sponsors are local affiliates
+// ("Novartis Farmacéutica, S.A.", "AstraZeneca UK Ltd", "sanofi-aventis recherche et
+// développement") that resolve to company rows outside the parent's corporate family, so
+// a 50-program sample of the walk's new programs held ~40% duplicates of the parent's
+// programs. Resume ([2, 6, 10, 14, 18, 22]) once affiliates join their families.
+// Cursor at page 1,120 of 2,221.
 export const BACKLOG_REGISTRIES: BacklogRegistry[] = [
-  { registry: 'euctr', hours: [2, 6, 10, 14, 18, 22], rewalkDays: 90 },
+  { registry: 'euctr', hours: [], rewalkDays: 90 },
 ];
 
 export interface BacklogState {
@@ -39,10 +45,15 @@ function due(state: BacklogState | undefined, rewalkDays: number, now: Date): bo
   return !Number.isFinite(last) || now.getTime() - last > rewalkDays * 86_400_000;
 }
 
-export function planRegistryRun(utcHour: number, states: Record<string, BacklogState | undefined>, now: Date = new Date()): RegistryRunPlan {
+export function planRegistryRun(
+  utcHour: number,
+  states: Record<string, BacklogState | undefined>,
+  now: Date = new Date(),
+  backlogs: BacklogRegistry[] = BACKLOG_REGISTRIES,
+): RegistryRunPlan {
   const exclude: string[] = [];
   let dedicated: string | null = null;
-  for (const b of BACKLOG_REGISTRIES) {
+  for (const b of backlogs) {
     exclude.push(b.registry);
     if (!dedicated && b.hours.includes(utcHour) && due(states[b.registry], b.rewalkDays, now)) dedicated = b.registry;
   }

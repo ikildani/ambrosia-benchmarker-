@@ -16,8 +16,9 @@ describe('productsFromCtisTitle (CTIS deferred Phase I products)', () => {
     expect(productsFromCtisTitle('PET study of changes in [11C]AZ14132516 uptake following administration of AZD7798', null, false)).toEqual(['AZD7798']);
   });
 
-  it('uses a lone INN word only outside generic, combination and healthy-volunteer PK titles', () => {
-    expect(productsFromCtisTitle('Effect of once-weekly petrelintide on energy intake and appetite in people with obesity', 'ZP8396-25170', false)).toEqual(['Petrelintide']);
+  it('never names a product from an INN alone (probe drugs and comparators read the same)', () => {
+    expect(productsFromCtisTitle('Effect of once-weekly petrelintide on energy intake and appetite in people with obesity', 'ZP8396-25170', false)).toEqual([]);
+    expect(productsFromCtisTitle('A study of rosuvastatin pharmacokinetics with obefazimod in patients', null, false)).toEqual([]);
     expect(productsFromCtisTitle('Drug-Drug Interaction between Empagliflozin 25 mg Film-Coated Tablets and Alogliptin', null, false)).toEqual([]);
     expect(productsFromCtisTitle('A trial to learn how much budesonide, glycopyrronium, and formoterol fumarate gets into the lungs', null, false)).toEqual([]);
     expect(productsFromCtisTitle('A study in healthy volunteers to find out how long aticaprant stays in the body with rabeprazole', null, false)).toEqual([]);

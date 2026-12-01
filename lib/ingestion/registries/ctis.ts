@@ -60,7 +60,7 @@ import {
   toIso2List,
   uniq,
 } from './shared';
-import { extractCodeNames, looksLikeInn, normalizeKey } from '@/lib/radar/drug-name';
+import { extractCodeNames, normalizeKey } from '@/lib/radar/drug-name';
 
 const SEARCH_URL = 'https://euclinicaltrials.eu/ctis-public-api/search';
 const RETRIEVE_URL = 'https://euclinicaltrials.eu/ctis-public-api/retrieve/';
@@ -145,7 +145,7 @@ export function mapCtisRecord(raw: CtisRaw, now = new Date()): RegistryRecord {
   // CTIS defers the product section of most Phase I trials (search hit product "",
   // retrieve products []), which left ~2,500 industry trials with no intervention and
   // so no program. Their public title almost always names the investigational product
-  // ("First-in-human study of OT-A201 …", "… BI 4060107 …", "… petrelintide …").
+  // by its development code ("First-in-human study of OT-A201 …", "… BI 4060107 …").
   let interventionSource: 'products' | 'title' | null = interventions.length > 0 ? 'products' : null;
   if (interventions.length === 0) {
     const phaseText = str(hit.trialPhase) ?? '';
@@ -243,16 +243,12 @@ export function mapCtisRecord(raw: CtisRaw, now = new Date()): RegistryRecord {
   };
 }
 
-const TITLE_NON_NOVEL_RE = /bioequivalen|bioavailab|generic|biosimilar|formulations? of|film[- ]coated|tablets?\b|capsules?\b|interaction/i;
-
 /**
  * Investigational products named in a CTIS trial title, for records whose product
  * section is deferred. Deterministic and conservative:
  *   - development codes (extractCodeNames, never fuzzy) with an all-caps prefix; a code
  *     that only extends another one ("MK-2828-002" beside "MK-2828") or equals the
  *     sponsor protocol code (shortTitle) is a protocol number, not a product;
- *   - otherwise exactly one INN-shaped word, and only when the title does not read as a
- *     bioequivalence / formulation / interaction study of an existing medicine;
  *   - nothing for bioequivalence trials, and nothing when more than two candidates remain
  *     (combination or comparator titles are ambiguous).
  */
@@ -277,16 +273,10 @@ export function productsFromCtisTitle(title: string | null, shortTitle: string |
     if (protocolKey && keys[i] === protocolKey) return false;
     return !codes.some((o, j) => j !== i && c.length > o.length && c.toUpperCase().startsWith(`${o.toUpperCase()}-`));
   });
-  if (kept.length > 0) return kept.length <= 2 ? kept : [];
-  // A comma list of agents ("budesonide, glycopyrronium, and formoterol") is a combination
-  // whose other members carry no INN stem; one stem word would misname the program.
-  // Healthy-volunteer PK studies name probe and co-medications ("how long aticaprant stays
-  // in … rabeprazole"), so a lone stem word there is not reliably the test product.
-  if (/healthy (volunteers|participants|subjects|adults|men|women|people)/i.test(text)) return [];
-  if (TITLE_NON_NOVEL_RE.test(text) || /\b[A-Za-z]+, [A-Za-z]+,? (and|or) [A-Za-z]+/.test(text)) return [];
-  const inns = new Map<string, string>();
-  for (const w of text.split(/[^A-Za-z-]+/)) if (w.length >= 6 && looksLikeInn(w) && !inns.has(w.toLowerCase())) inns.set(w.toLowerCase(), w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
-  return inns.size === 1 ? [...inns.values()] : [];
+  // Development codes only. A lone INN in a title is as often the probe, comparator or
+  // co-medication ("… effect of itraconazole on AZD5462", "… with rosuvastatin") as the
+  // test product, and the spot check of the first backfill found those misnamed programs.
+  return kept.length > 0 && kept.length <= 2 ? kept : [];
 }
 
 export async function ctisSearch(page: number, size = PAGE_SIZE, signal?: AbortSignal, criteria: Record<string, unknown> = {}) {
