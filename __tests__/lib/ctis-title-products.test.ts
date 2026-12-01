@@ -37,3 +37,32 @@ describe('productsFromCtisTitle (CTIS deferred Phase I products)', () => {
     expect(withProduct.interventions.map(i => i.name)).toEqual(['efgartigimod alfa']);
   });
 });
+
+import { pickFamilyCandidate } from '@/lib/ingestion/registries';
+
+describe('pickFamilyCandidate (registry sponsor → corporate family)', () => {
+  it('resolves a country affiliate to the family when every exact-key row shares it', () => {
+    const rows = [
+      { id: 'az', name: 'AstraZeneca', family_id: null },
+      { id: 'azab', name: 'AstraZeneca AB', family_id: 'az' },
+      { id: 'other', name: 'AstraZeneca Foundation Trust Partners', family_id: null },
+    ];
+    expect(pickFamilyCandidate('astrazeneca', rows)).toBe('az');
+  });
+  it('stays unresolved when exact-key rows belong to different families', () => {
+    const rows = [
+      { id: 'a', name: 'Merck', family_id: null },
+      { id: 'b', name: 'Merck KGaA', family_id: null },
+      { id: 'c', name: 'Merck GmbH', family_id: 'x' },
+    ];
+    expect(pickFamilyCandidate('merck', rows)).toBeNull();
+  });
+  it('ignores merged rows and rows whose key only contains the stripped key', () => {
+    const rows = [
+      { id: 'a', name: 'Boehringer Ingelheim', family_id: null },
+      { id: 'b', name: 'Boehringer Ingelheim Vetmedica', family_id: null },
+      { id: 'c', name: 'Boehringer Ingelheim GmbH', family_id: null, merged_into: 'a' },
+    ];
+    expect(pickFamilyCandidate('boehringer ingelheim', rows)).toBe('a');
+  });
+});

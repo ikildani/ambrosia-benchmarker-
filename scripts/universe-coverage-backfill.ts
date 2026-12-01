@@ -30,6 +30,7 @@
 import * as dotenv from 'dotenv';
 dotenv.config({ path: process.env.ENV_FILE ?? '.env.local' });
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { readFileSync } from 'fs';
 import { getRegistryAdapter, ingestRegistryRecords, runRegistrySweep, type RegistryRecord } from '../lib/ingestion/registries';
 import { productsFromCtisTitle } from '../lib/ingestion/registries/ctis';
 import { makeIntervention } from '../lib/ingestion/registries/shared';
@@ -176,14 +177,28 @@ async function drainIndex(supabase: SupabaseClient) {
     const [k, n] = shardArg.split('/').map(Number);
     const top = flag('top', 6000);
     const queue: string[] = [];
-    for (let from = 0; from < top; from += 1000) {
+    for (let from = 0; from < top && !argv.includes('--ids-file') && !argv.includes('--ids-table'); from += 1000) {
       // PostgREST caps a response at 1,000 rows; page the set-returning RPC.
       const { data, error } = await supabase.rpc('radar_companies_to_index', { p_limit: top }).range(from, Math.min(from + 999, top - 1));
       if (error) throw new Error(error.message);
       queue.push(...((data ?? []) as Array<{ id: string }>).map(r => r.id));
       if (!data || data.length < 1000) break;
     }
-    const ids = queue.filter((_, i) => i % n === k);
+    // --ids-file: index exactly these companies (e.g. those holding registry trials no asset carries).
+    const idsFile = argv.includes('--ids-file') ? argv[argv.indexOf('--ids-file') + 1] : null;
+    // --ids-table: a scratch table (company_id, total_trials), smallest companies first.
+    const idsTable = argv.includes('--ids-table') ? argv[argv.indexOf('--ids-table') + 1] : null;
+    const fromTable: string[] = [];
+    if (idsTable) {
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from(idsTable).select('company_id').order('total_trials').order('company_id').range(from, from + 999);
+        if (error) throw new Error(error.message);
+        fromTable.push(...((data ?? []) as Array<{ company_id: string }>).map(r => r.company_id));
+        if (!data || data.length < 1000) break;
+      }
+    }
+    const source = idsTable ? fromTable : idsFile ? readFileSync(idsFile, 'utf8').split(/\s+/).filter(x => /^[0-9a-f-]{36}$/.test(x)) : queue;
+    const ids = source.filter((_, i) => i % n === k);
     console.log(`[index] shard ${k}/${n}: ${ids.length} companies`);
     for (let i = 0; i < ids.length && Date.now() < deadline; i += 150) {
       const chunk = ids.slice(i, i + 150);

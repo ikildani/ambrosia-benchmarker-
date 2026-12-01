@@ -102,10 +102,11 @@ export function sweepableAdapters(env: NodeJS.ProcessEnv = process.env): AnyRegi
 // ─── Sponsor normalization ───────────────────────────────────────────────────
 
 const LEGAL_SUFFIX_RE =
-  /\b(incorporated|inc|corporation|corp|company|co|limited|ltd|llc|llp|plc|gmbh|ag|sa|se|sas|sarl|srl|spa|bv|nv|ab|as|asa|oy|oyj|kk|kabushiki kaisha|pty|pte|holdings?|group|the)\b\.?/g;
+  /\b(incorporated|inc|corporation|corp|company|co|limited|ltd|llc|llp|plc|gmbh|ag|sa|se|sas|sarl|srl|spa|bv|nv|ab|as|asa|oy|oyj|kk|kabushiki kaisha|pty|pte|ky|kft|holdings?|group|the)\b\.?/g;
 const COUNTRY_WORD_RE =
-  /\b(canada|australia|uk|u k|united kingdom|usa|u s a|us|europe|europa|japan|korea|china|india|deutschland|germany|france|italia|italy|espana|spain|ireland|schweiz|switzerland|nordic|international|global|worldwide)\b/g;
-const SECTOR_WORD_RE = /\b(pharmaceuticals?|pharma|therapeutics|biotech(nology)?|biosciences?|biopharma(ceuticals?)?|biologics|oncology|medicines?|laboratories|labs?|healthcare|health)\b/g;
+  /\b(canada|australia|uk|u k|united kingdom|usa|u s a|us|europe|europa|japan|korea|china|india|deutschland|germany|france|italia|italy|espana|spain|ireland|schweiz|switzerland|nordic|international|global|worldwide|finland|suomi|sweden|sverige|denmark|danmark|norway|norge|netherlands|nederland|belgium|belgique|austria|osterreich|poland|polska|portugal|greece|hellas|hungary|czech|slovakia|romania|bulgaria|mexico|brazil|brasil|argentina|israel|taiwan|singapore|scandinavia|benelux|iberica)\b/g;
+const DOTTED_LEGAL_RE = /\b(s a s|s a|s r l|s p a|s l|s e|b v|n v|a s|a g|k k|co kg|gmbh co kg)\s*$/;
+const SECTOR_WORD_RE = /\b(pharmaceuticals?|pharma|farma|therapeutics|biotech(nology)?|biosciences?|biopharma(ceuticals?)?|biologics|oncology|medicines?|laboratories|labs?|healthcare|health)\b/g;
 
 export function normalizeSponsorName(name: string | null | undefined): string {
   if (!name) return '';
@@ -128,7 +129,9 @@ export function normalizeSponsorName(name: string | null | undefined): string {
 export function sponsorLookupKeys(name: string | null | undefined): string[] {
   const base = normalizeSponsorName(name);
   if (!base) return [];
-  const noCountry = base.replace(COUNTRY_WORD_RE, ' ').replace(/\s+/g, ' ').trim();
+  // Dotted legal forms survive normalization as letters ("S.A." → "s a", "B.V." → "b v").
+  const undotted = base.replace(DOTTED_LEGAL_RE, ' ').replace(/\s+/g, ' ').trim();
+  const noCountry = undotted.replace(COUNTRY_WORD_RE, ' ').replace(/\s+/g, ' ').trim();
   const noSector = noCountry.replace(SECTOR_WORD_RE, ' ').replace(/\s+/g, ' ').trim();
   return uniq([base, noCountry, noSector].filter(k => k.length >= 3));
 }
@@ -204,6 +207,22 @@ async function upsertTolerant(
 
 // ─── Company resolution ──────────────────────────────────────────────────────
 
+/**
+ * Among substring hits for a country/sector-stripped sponsor key, the rows whose own
+ * stripped key is exactly that key; when they all sit in one corporate family (or are one
+ * row), that family's root id, else null. Merged rows are ignored. Exact, never fuzzy:
+ * "Merck KGaA" never answers for "Merck & Co".
+ */
+export function pickFamilyCandidate(
+  key: string,
+  rows: Array<{ id: string; name: string; family_id: string | null; merged_into?: string | null }>,
+): string | null {
+  const exact = rows.filter(r => !r.merged_into && sponsorLookupKeys(r.name).includes(key));
+  if (exact.length === 0) return null;
+  const families = new Set(exact.map(r => r.family_id ?? r.id));
+  return families.size === 1 ? [...families][0] : null;
+}
+
 export interface ResolvedCompany {
   id: string;
   name: string;
@@ -257,10 +276,27 @@ export async function resolveSponsorCompany(
   }
 
   // (4) bounded fuzzy: the country-stripped key as a substring, only when distinctive.
+  // A unique substring hit is taken as before. Several hits ("AstraZeneca UK Ltd" →
+  // AstraZeneca, AstraZeneca AB, …) resolve only when every row whose own key equals the
+  // stripped key belongs to one corporate family (companies.family_id, migration 193);
+  // the family root is used so a country affiliate's EU CTR trials join the parent's
+  // programs instead of minting a new company that duplicates them.
   for (const key of keys.slice(1)) {
     if (key.length < 6) continue;
-    const { data } = await supabase.from('companies').select('id, name').ilike('name', `%${escapeLikePattern(key)}%`).limit(2);
-    if (data && data.length === 1) return remember({ id: String(data[0].id), name: String(data[0].name), created: false, via: 'fuzzy' });
+    const { data } = await supabase
+      .from('companies')
+      .select('id, name, family_id, merged_into')
+      .ilike('name', `%${escapeLikePattern(key)}%`)
+      .limit(100); // acted on only when the hit list is complete (< 100 rows)
+    const rows = (data ?? []) as Array<{ id: string; name: string; family_id: string | null; merged_into: string | null }>;
+    if (rows.length === 1) return remember({ id: String(rows[0].id), name: String(rows[0].name), created: false, via: 'fuzzy' });
+    const pick = rows.length < 100 ? pickFamilyCandidate(key, rows) : null;
+    if (pick) {
+      const root = rows.find(r => r.id === pick);
+      if (root) return remember({ id: root.id, name: root.name, created: false, via: 'fuzzy' });
+      const { data: rootRow } = await supabase.from('companies').select('id, name').eq('id', pick).limit(1);
+      if (rootRow && rootRow[0]) return remember({ id: String(rootRow[0].id), name: String(rootRow[0].name), created: false, via: 'fuzzy' });
+    }
   }
 
   // (5) create.
