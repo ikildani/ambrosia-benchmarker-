@@ -173,9 +173,31 @@ describe('deriveOwnership: migration 197 rules', () => {
   it('a later sponsor of another family\'s drug is not a second originator (Corxel aceclidine after LENZ)', () => {
     const r = deriveOwnership(input({ assetName: 'Aceclidine ophthalmic solution', armRoles: ['experimental'], drug: noOrig, laterSponsor: true }));
     expect(r).toMatchObject({ status: 'unknown', rule: 'later_sponsor' });
-    // the company's own code series still wins
-    expect(deriveOwnership(input({ assetName: 'VSA003', armRoles: ['experimental'], drug: noOrig, laterSponsor: true, codePrefixOriginators: 3 })).rule)
+    // the company's own code series still wins on an internal (name-keyed) drug node
+    const internal = { ...noOrig, confidence: 30 };
+    expect(deriveOwnership(input({ assetName: 'VSA003', armRoles: ['experimental'], drug: internal, laterSponsor: true, codePrefixOriginators: 3 })).rule)
       .toBe('sponsor_default');
+  });
+
+  it('on a registry-identity drug the earlier sponsor beats the licensee\'s own series (migration 203)', () => {
+    // Verdiva VRB-101 is Sciwind's ecnoglutide (GSRS + ChEMBL node, confidence 92); Verdiva named its
+    // in-licensed drugs VRB-101/-102, so its VRB series counts two "originator" rows of its own.
+    const r = deriveOwnership(input({ assetName: 'VRB-101', armRoles: ['experimental'], drug: noOrig, laterSponsor: true, codePrefixOriginators: 2 }));
+    expect(r).toMatchObject({ status: 'unknown', rule: 'later_sponsor' });
+  });
+
+  it('a code-named program whose interventions did not match its name is the sponsor\'s when nothing else holds it (migration 203)', () => {
+    const own = { id: 'd5', originatorCompanyId: SCHOLAR, confidence: 30, maxPhase: null };
+    expect(deriveOwnership(input({ assetName: 'ACI-7104.056 at Dose A', armRoles: [], drug: own })))
+      .toMatchObject({ status: 'originator', rule: 'sponsor_unknown_arm' });
+    expect(deriveOwnership(input({ assetName: 'Monoclonal antibody JST-010', armRoles: [], drug: { ...own, originatorCompanyId: null } })).rule)
+      .toBe('sponsor_unknown_arm');
+    // no drug node, a combination node, a foreign recorded originator or a shared drug: still unknown
+    expect(deriveOwnership(input({ assetName: '[18F]PI-2620', armRoles: [] })).rule).toBe('no_arm_evidence');
+    expect(deriveOwnership(input({ assetName: 'IBI351 combined with cetuximab', armRoles: [], drug: { ...own, originatorCompanyId: null }, drugIsCombination: true })).rule)
+      .toBe('no_arm_evidence');
+    expect(deriveOwnership(input({ assetName: 'TNX-103', armRoles: [], drug: { ...own, originatorCompanyId: BIOGEN } })).rule).toBe('no_arm_evidence');
+    expect(deriveOwnership(input({ assetName: 'TNX-103', armRoles: [], drug: own, sharedWithOtherCompanies: true })).rule).toBe('no_arm_evidence');
   });
 
   it('a renamed in-licensed drug does not become the licensee\'s own series (migration 202)', () => {
@@ -202,6 +224,17 @@ describe('deriveOwnership: migration 197 rules', () => {
     }
     expect(isComparatorNamed('Placebo-controlled VX-548')).toBe(true);
     expect(isComparatorNamed('Obicetrapib')).toBe(false);
+  });
+
+  it('saline and other vehicles are comparator-named; hypertonic saline and real drugs are not (migration 203)', () => {
+    for (const n of ['0.9% Sodium Chloride Injection BP', 'Sterile normal saline', 'sterile isotonic solution', 'Natriumklorid Fresenius Kabi',
+      'NaCl 0', 'Phosphate buffered saline for SC administration', 'WATER FOR INJECTION', 'Dextrose, 5% in Water', 'CHLORURE DE SODIUM FRESENIUS 0',
+      'Locally Sourced 0.9% Sodium Chloride', '0.9 % w/v Sodium Chloride Injection']) {
+      expect(isComparatorNamed(n)).toBe(true);
+    }
+    for (const n of ['Hypertonic saline 7%', 'Sodium oxybate', 'XYZ-101', 'Glucagon', 'Isotretinoin']) {
+      expect(isComparatorNamed(n)).toBe(false);
+    }
   });
 
   it('a reviewer correction beats every rule', () => {

@@ -101,9 +101,14 @@ export async function GET(request: NextRequest) {
     // Rule-based therapeutic area for visible programs the model left empty (migration 197b): trial
     // conditions, indication text, the drug's other programs, the name. No AI spend; hourly.
     let taInference: unknown = null;
+    let nonPrograms: unknown = null;
     if (!dry && new Date().getUTCMinutes() < 30) {
       const { data, error } = await supabase.rpc('radar_infer_ta', { p_limit: 20000 });
       taInference = error ? { error: error.message } : data;
+      // Migration 203c: rows the model declined whose name is a non-drug product (toothpaste, PRP,
+      // parenteral nutrition, prick tests ...) leave the feed as not_a_program.
+      const marked = await supabase.rpc('radar_mark_non_programs', { p_limit: 5000 });
+      nonPrograms = marked.error ? { error: marked.error.message } : marked.data;
     }
 
     // Once the AI budget is spent for the day the model stage stops, but rule skips and drug_master
@@ -134,6 +139,7 @@ export async function GET(request: NextRequest) {
       mode: 'classify',
       ai_budget: budget.ok ? 'available' : budget.reason,
       ta_inference: taInference,
+      non_programs: nonPrograms,
       model: result.model,
       fetched: result.fetched,
       processed: result.processed,
