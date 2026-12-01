@@ -63,7 +63,7 @@ function main() {
     const prev: DealTermScorecardFile | null = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')) : null;
     const latest: DealTermScorecardRun = {
       runAt: new Date().toISOString(),
-      modelVersion: (modelJson as { version: string }).version,
+      modelVersion: legacy ? 'dtm-1.0 (procedure)' : (modelJson as { version: string }).version,
       fixtureSnapshotAt: fixture.snapshotAt,
       ...card,
       stats,

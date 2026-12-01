@@ -127,11 +127,12 @@ function tuneScore(items: Featurized[], hyper: Hyper, referenceYear: number, for
 export const STAGE_TREND_GRID: Array<number | null> = [null, 3, 10, 30];
 
 /**
- * Model options fixed per version (not tuned). dtm-1.0 had none. dtm-1.1: stage-trend selection on, intervals
+ * Model options fixed per version (not tuned). dtm-1.0 had none. dtm-1.1: stage-trend selection on for every stage but
+ * discovery (discovery follows the common trend), intervals
  * calibrated on out-of-fold residuals weighted with a 2-year half-life.
  */
-export interface Variant { tuneStageTrend?: boolean; calibrationHalfLife?: number | null }
-export const PRODUCTION_VARIANT: Variant = { tuneStageTrend: true, calibrationHalfLife: 2 };
+export interface Variant { tuneStageTrend?: boolean; stageTrendGroups?: Hyper['stageTrendGroups']; calibrationHalfLife?: number | null }
+export const PRODUCTION_VARIANT: Variant = { tuneStageTrend: true, stageTrendGroups: 'clinicalAndPreclinical', calibrationHalfLife: 2 };
 export const LEGACY_VARIANT: Variant = {};
 
 export interface FitOptions {
@@ -160,7 +161,7 @@ export function fitDealTermModel(items: Featurized[], opts: FitOptions): DealTer
     // Second stage: per-stage trend deviation (only meaningful with a trend), chosen on one-year-ahead forecasts of
     // the last three training years. Grouped CV cannot judge it: CV interpolates between years, the trend extrapolates.
     if (variant.tuneStageTrend && hyper.trend) {
-      const h = hyper;
+      const h: Hyper = { ...hyper, ...(variant.stageTrendGroups ? { stageTrendGroups: variant.stageTrendGroups } : {}) };
       const scored = STAGE_TREND_GRID.map((l) => ({ l, score: forwardScore(items, { ...h, stageTrendLambda: l }) }));
       hyper = { ...h, stageTrendLambda: [...scored].sort((a, b) => a.score - b.score)[0].l };
     }

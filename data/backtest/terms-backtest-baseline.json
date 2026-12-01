@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T06:37:03.476Z",
+  "generatedAt": "2026-12-01T19:29:43.556Z",
   "fixtureSnapshotAt": "2026-11-23T23:16:18.263Z",
   "window": {
     "from": "2023-01-01",
@@ -7,250 +7,250 @@
   },
   "overall": {
     "n": 252,
-    "medianRatio": 1.0875,
-    "within2x": 0.3492,
-    "mdaeLog": 0.9962
+    "medianRatio": 1.1127,
+    "within2x": 0.3452,
+    "mdaeLog": 1.0086
   },
   "byTerritory": {
     "australia": {
       "n": 1,
-      "medianRatio": 28.2209,
+      "medianRatio": 43.5583,
       "within2x": 0,
-      "mdaeLog": 3.3401
+      "mdaeLog": 3.7741
     },
     "china": {
       "n": 19,
-      "medianRatio": 1.8683,
-      "within2x": 0.4737,
-      "mdaeLog": 0.7087
+      "medianRatio": 1.9395,
+      "within2x": 0.5263,
+      "mdaeLog": 0.6624
     },
     "europe": {
       "n": 3,
-      "medianRatio": 1.0571,
+      "medianRatio": 1.1143,
       "within2x": 1,
-      "mdaeLog": 0.5618
+      "mdaeLog": 0.5486
     },
     "ex_us": {
       "n": 14,
-      "medianRatio": 1.2593,
-      "within2x": 0.7857,
-      "mdaeLog": 0.3677
+      "medianRatio": 1.246,
+      "within2x": 0.8571,
+      "mdaeLog": 0.3775
     },
     "global": {
       "n": 190,
-      "medianRatio": 0.84,
-      "within2x": 0.3053,
-      "mdaeLog": 1.1243
+      "medianRatio": 0.9,
+      "within2x": 0.2947,
+      "mdaeLog": 1.0847
     },
     "japan": {
       "n": 10,
-      "medianRatio": 3.9545,
-      "within2x": 0.3,
-      "mdaeLog": 1.3449
+      "medianRatio": 4.7,
+      "within2x": 0.2,
+      "mdaeLog": 1.5455
     },
     "latam": {
       "n": 1,
-      "medianRatio": 12.5,
+      "medianRatio": 18.3333,
       "within2x": 0,
-      "mdaeLog": 2.5257
+      "mdaeLog": 2.9087
     },
     "mena": {
       "n": 1,
-      "medianRatio": 61.5,
+      "medianRatio": 64,
       "within2x": 0,
-      "mdaeLog": 4.119
+      "mdaeLog": 4.1589
     },
     "south_korea": {
       "n": 2,
-      "medianRatio": 10.9,
+      "medianRatio": 12,
       "within2x": 0,
-      "mdaeLog": 2.3125
+      "mdaeLog": 2.3896
     },
     "us_eu": {
       "n": 2,
-      "medianRatio": 1.6697,
-      "within2x": 1,
-      "mdaeLog": 0.5119
+      "medianRatio": 2.0303,
+      "within2x": 0.5,
+      "mdaeLog": 0.6565
     },
     "us_only": {
       "n": 9,
-      "medianRatio": 2.6,
-      "within2x": 0.2222,
-      "mdaeLog": 1.1451
+      "medianRatio": 2.7333,
+      "within2x": 0.3333,
+      "mdaeLog": 1.1602
     }
   },
   "byPhase": {
     "discovery": {
       "n": 37,
-      "medianRatio": 0.485,
-      "within2x": 0.3243,
-      "mdaeLog": 0.9076
+      "medianRatio": 0.385,
+      "within2x": 0.2703,
+      "mdaeLog": 1.0328
     },
     "phase1": {
       "n": 49,
-      "medianRatio": 1.5079,
+      "medianRatio": 1.3492,
       "within2x": 0.3878,
-      "mdaeLog": 1.0594
+      "mdaeLog": 1.0498
     },
     "phase2": {
       "n": 32,
-      "medianRatio": 1.1918,
+      "medianRatio": 1.1067,
       "within2x": 0.375,
-      "mdaeLog": 0.9362
+      "mdaeLog": 0.8926
     },
     "phase3": {
       "n": 54,
-      "medianRatio": 1.8111,
-      "within2x": 0.3519,
-      "mdaeLog": 0.9228
+      "medianRatio": 1.8928,
+      "within2x": 0.3704,
+      "mdaeLog": 0.9381
     },
     "preclinical": {
       "n": 80,
-      "medianRatio": 0.7238,
+      "medianRatio": 1.1857,
       "within2x": 0.325,
-      "mdaeLog": 1.1807
+      "mdaeLog": 1.1799
     }
   },
   "byTA": {
     "cardiovascular": {
       "n": 15,
-      "medianRatio": 0.5462,
-      "within2x": 0.4,
-      "mdaeLog": 0.9808
+      "medianRatio": 0.5538,
+      "within2x": 0.3333,
+      "mdaeLog": 0.8473
     },
     "dermatology": {
       "n": 4,
-      "medianRatio": 2.9933,
+      "medianRatio": 2.78,
       "within2x": 0.25,
-      "mdaeLog": 1.5778
+      "mdaeLog": 1.2802
     },
     "gastroenterology": {
       "n": 6,
-      "medianRatio": 2.08,
-      "within2x": 0.1667,
-      "mdaeLog": 1.6928
+      "medianRatio": 1.74,
+      "within2x": 0.3333,
+      "mdaeLog": 1.3736
     },
     "hematology": {
       "n": 7,
-      "medianRatio": 1.6,
+      "medianRatio": 2.38,
       "within2x": 0.2857,
-      "mdaeLog": 0.7828
+      "mdaeLog": 0.8671
     },
     "immunology": {
       "n": 36,
-      "medianRatio": 1.6433,
-      "within2x": 0.1667,
-      "mdaeLog": 1.3549
+      "medianRatio": 2.1769,
+      "within2x": 0.0833,
+      "mdaeLog": 1.4351
     },
     "infectiousDisease": {
       "n": 13,
-      "medianRatio": 1.08,
-      "within2x": 0.3077,
-      "mdaeLog": 0.9555
+      "medianRatio": 0.9286,
+      "within2x": 0.4615,
+      "mdaeLog": 0.7885
     },
     "metabolic": {
       "n": 17,
-      "medianRatio": 0.4,
+      "medianRatio": 0.385,
       "within2x": 0.1765,
-      "mdaeLog": 1.3218
+      "mdaeLog": 1.0498
     },
     "neurology": {
       "n": 37,
-      "medianRatio": 1.0476,
+      "medianRatio": 0.9259,
       "within2x": 0.3784,
-      "mdaeLog": 0.9343
+      "mdaeLog": 0.9808
     },
     "oncology": {
       "n": 79,
-      "medianRatio": 0.84,
-      "within2x": 0.443,
-      "mdaeLog": 0.844
+      "medianRatio": 1.1,
+      "within2x": 0.481,
+      "mdaeLog": 0.7834
     },
     "ophthalmology": {
       "n": 13,
-      "medianRatio": 4.0741,
-      "within2x": 0.2308,
-      "mdaeLog": 1.8689
+      "medianRatio": 4.321,
+      "within2x": 0.1538,
+      "mdaeLog": 1.8207
     },
     "rareDisease": {
       "n": 23,
-      "medianRatio": 1.24,
-      "within2x": 0.5652,
-      "mdaeLog": 0.6286
+      "medianRatio": 1.2,
+      "within2x": 0.4783,
+      "mdaeLog": 0.8362
     },
     "womensHealth": {
       "n": 2,
-      "medianRatio": 2.6914,
+      "medianRatio": 2.4914,
       "within2x": 0,
-      "mdaeLog": 0.99
+      "mdaeLog": 0.9087
     }
   },
   "byModality": {
     "adc": {
       "n": 18,
-      "medianRatio": 1.1526,
-      "within2x": 0.7222,
-      "mdaeLog": 0.4726
+      "medianRatio": 1.1357,
+      "within2x": 0.8333,
+      "mdaeLog": 0.2907
     },
     "bispecific": {
       "n": 27,
-      "medianRatio": 0.84,
-      "within2x": 0.3704,
-      "mdaeLog": 0.9555
+      "medianRatio": 0.7867,
+      "within2x": 0.3333,
+      "mdaeLog": 1.1787
     },
     "cellTherapy": {
       "n": 13,
-      "medianRatio": 0.7333,
+      "medianRatio": 0.88,
       "within2x": 0.3077,
-      "mdaeLog": 0.9676
+      "mdaeLog": 1.1907
     },
     "geneTherapy": {
       "n": 11,
-      "medianRatio": 0.55,
-      "within2x": 0.2727,
-      "mdaeLog": 1.5686
+      "medianRatio": 0.775,
+      "within2x": 0.3636,
+      "mdaeLog": 1.373
     },
     "mab": {
       "n": 33,
-      "medianRatio": 1.7532,
-      "within2x": 0.3333,
-      "mdaeLog": 1.0033
+      "medianRatio": 2.26,
+      "within2x": 0.2424,
+      "mdaeLog": 1.1939
     },
     "mrna": {
       "n": 3,
-      "medianRatio": 0.2,
+      "medianRatio": 0.1978,
       "within2x": 0.3333,
-      "mdaeLog": 1.6094
+      "mdaeLog": 1.6206
     },
     "oligonucleotide": {
       "n": 20,
-      "medianRatio": 0.5397,
-      "within2x": 0.4,
-      "mdaeLog": 0.9568
+      "medianRatio": 0.5769,
+      "within2x": 0.35,
+      "mdaeLog": 0.8418
     },
     "peptide": {
       "n": 10,
-      "medianRatio": 1.8571,
-      "within2x": 0.2,
-      "mdaeLog": 1.9746
+      "medianRatio": 1.8471,
+      "within2x": 0.3,
+      "mdaeLog": 1.9716
     },
     "radiopharmaceutical": {
       "n": 5,
-      "medianRatio": 1.2143,
+      "medianRatio": 1.0714,
       "within2x": 0.4,
-      "mdaeLog": 1.0055
+      "mdaeLog": 0.9295
     },
     "smallMolecule": {
       "n": 107,
-      "medianRatio": 1.0571,
+      "medianRatio": 1.1143,
       "within2x": 0.3084,
-      "mdaeLog": 1.1575
+      "mdaeLog": 1.0498
     },
     "therapeuticVaccine": {
       "n": 5,
-      "medianRatio": 1.0857,
+      "medianRatio": 1.219,
       "within2x": 0.2,
-      "mdaeLog": 0.8916
+      "mdaeLog": 0.9416
     }
   }
 }

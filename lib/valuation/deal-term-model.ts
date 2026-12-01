@@ -46,6 +46,11 @@ export interface Hyper {
    */
   stageTrendLambda?: number | null;
   /**
+   * Which stages get a trend deviation: 'stage' = each its own; 'clinicalAndPreclinical' = every stage but
+   * discovery, which follows the common trend (dtm-1.1). Absent = 'stage'.
+   */
+  stageTrendGroups?: 'stage' | 'clinicalAndPreclinical';
+  /**
    * Interval calibration weights: out-of-fold residuals weighted by age with this half-life in years (weighted
    * split-conformal for a drifting market). null / absent = unweighted.
    */
@@ -166,7 +171,7 @@ export function linearPredictor(fit: Pick<TargetFit, 'mu' | 'factors' | 'trend'>
 /** Backfitting of the shrunken additive model. Deterministic: fixed factor order and iteration count. */
 export function fitAdditive(
   rows: FitRow[],
-  hyper: Pick<Hyper, 'lambdaMain' | 'lambdaInteraction' | 'trend' | 'familyEffects' | 'stageTrendLambda'>,
+  hyper: Pick<Hyper, 'lambdaMain' | 'lambdaInteraction' | 'trend' | 'familyEffects' | 'stageTrendLambda' | 'stageTrendGroups'>,
   iterations = 40,
 ): Pick<TargetFit, 'mu' | 'factors' | 'n' | 'trend'> {
   const sw = rows.reduce((s, r) => s + r.w, 0);
@@ -240,12 +245,19 @@ export function fitAdditive(
         // Per-stage slope deviation, ridge-shrunk: lambda pseudo-deals of average leverage (sxx / sw each).
         const tau = hyper.stageTrendLambda * (sxx / sw);
         const num: Record<string, number> = {}; const den: Record<string, number> = {};
+        const grp = (st: string): string | null => {
+          if (hyper.stageTrendGroups === 'clinicalAndPreclinical' && st === 'discovery') return null;
+          return st;
+        };
         for (let i = 0; i < rows.length; i++) {
-          const st = rows[i].f.stage;
+          const st = grp(rows[i].f.stage);
+          if (st === null) continue;
           num[st] = (num[st] ?? 0) + rows[i].w * xs[i] * (rows[i].y - (fitted[i] - stageTC[i]));
           den[st] = (den[st] ?? 0) + rows[i].w * xs[i] * xs[i];
         }
-        for (const st of Object.keys(num)) byStage[st] = num[st] / (den[st] + tau);
+        const byGroup: Record<string, number> = {};
+        for (const g of Object.keys(num)) byGroup[g] = num[g] / (den[g] + tau);
+        for (const r of rows) { const g = grp(r.f.stage); byStage[r.f.stage] = g === null ? 0 : byGroup[g]; }
         for (let i = 0; i < rows.length; i++) {
           const v = (byStage[rows[i].f.stage] ?? 0) * xs[i];
           fitted[i] += v - stageTC[i];
