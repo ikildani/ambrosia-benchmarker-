@@ -69,7 +69,7 @@ const FEED_SOURCES: FeedSource[] = [
   {
     name: 'GlobeNewswire_Licensing',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/feedTitle/GlobeNewswire%20-%20Licensing%20Agreements',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/feedTitle/GlobeNewswire%20-%20Licensing%20Agreements',
     type: 'rss',
     dealKeywords: ['pharma', 'biotech', 'therapeutic', 'clinical', 'drug', 'oncology', 'antibody', 'gene therapy', 'license', 'collaboration', 'fda', 'pipeline', 'biologic'],
   },
@@ -79,21 +79,21 @@ const FEED_SOURCES: FeedSource[] = [
   {
     name: 'GlobeNewswire_Japan',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/country/Japan/feedTitle/GlobeNewswire%20-%20Japan',
+    url: 'https://rss.globenewswire.com/RssFeed/country/Japan/feedTitle/GlobeNewswire%20-%20Japan',
     type: 'rss',
     dealKeywords: ['pharma', 'biotech', 'therapeutic', 'clinical', 'drug', 'oncology', 'antibody', 'gene therapy', 'license', 'licence', 'collaboration', 'co-development', 'out-licens', 'in-licens', 'exclusive rights', 'milestone', 'upfront', 'royalt', 'biologic', 'cell therapy', 'vaccine'],
   },
   {
     name: 'GlobeNewswire_China',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/country/China/feedTitle/GlobeNewswire%20-%20China',
+    url: 'https://rss.globenewswire.com/RssFeed/country/China/feedTitle/GlobeNewswire%20-%20China',
     type: 'rss',
     dealKeywords: ['pharma', 'biotech', 'therapeutic', 'clinical', 'drug', 'oncology', 'antibody', 'gene therapy', 'license', 'licence', 'collaboration', 'co-development', 'out-licens', 'in-licens', 'exclusive rights', 'milestone', 'upfront', 'royalt', 'biologic', 'cell therapy', 'vaccine'],
   },
   {
     name: 'GlobeNewswire_Korea',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/country/Korea%2C%20Republic%20of/feedTitle/GlobeNewswire%20-%20Korea',
+    url: 'https://rss.globenewswire.com/RssFeed/country/Korea%2C%20Republic%20of/feedTitle/GlobeNewswire%20-%20Korea',
     type: 'rss',
     dealKeywords: ['pharma', 'biotech', 'therapeutic', 'clinical', 'drug', 'oncology', 'antibody', 'gene therapy', 'license', 'licence', 'collaboration', 'co-development', 'out-licens', 'in-licens', 'exclusive rights', 'milestone', 'upfront', 'royalt', 'biologic', 'cell therapy', 'vaccine'],
   },
@@ -107,14 +107,14 @@ const FEED_SOURCES: FeedSource[] = [
   {
     name: 'GlobeNewswire_MA',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/27-Mergers%20And%20Acquisitions/feedTitle/GlobeNewswire%20-%20Mergers%20And%20Acquisitions',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/27-Mergers%20And%20Acquisitions/feedTitle/GlobeNewswire%20-%20Mergers%20And%20Acquisitions',
     type: 'rss',
     dealKeywords: ['pharma', 'biotech', 'therapeutic', 'clinical', 'drug', 'oncology', 'antibody', 'gene therapy', 'pipeline', 'biologic', 'pharmaceutical'],
   },
   {
     name: 'GlobeNewswire_Partnerships',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/29-Partnerships/feedTitle/GlobeNewswire%20-%20Partnerships',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/29-Partnerships/feedTitle/GlobeNewswire%20-%20Partnerships',
     type: 'rss',
     dealKeywords: ['pharma', 'biotech', 'therapeutic', 'clinical', 'drug', 'oncology', 'antibody', 'gene therapy', 'license', 'collaboration', 'fda', 'pipeline', 'biologic'],
   },
@@ -132,11 +132,12 @@ const FEED_SOURCES: FeedSource[] = [
     type: 'rss',
     dealKeywords: ['license agreement', 'collaboration agreement', 'exclusive license', 'acquisition', 'deal', 'partnership', 'co-develop', 'option agreement', 'milestone', 'royalt'],
   },
-  // === Tier 2c (Dec 1 2026): every GlobeNewswire feed has answered 403 since Oct 8-9 2026
-  // (site-wide block; nothing stored after that), which took out the Licensing, Partnerships
-  // and M&A wires and most licensing announcements from small and mid-size biotechs.
-  // These PR Newswire subject feeds carry the same issuer-release categories and answer
-  // the research UA directly. All-industry feeds use the pharma keyword set.
+  // === Tier 2c (Dec 1 2026): GlobeNewswire moved its feeds to rss.globenewswire.com; the old
+  // www.globenewswire.com/RssFeed paths have answered 403 since Oct 8-9 2026, so Licensing,
+  // Partnerships, M&A, China and Japan stored nothing for seven weeks (URLs above now point at
+  // the rss host). Release pages on www still answer 403, so GlobeNewswire items fall back to the
+  // RSS description. These PR Newswire subject feeds add the same issuer-release categories as a
+  // second wire and answer the research UA directly. All-industry feeds use the pharma keyword set.
   {
     name: 'PR_Newswire_MA',
     family: 'prnewswire',
@@ -260,63 +261,63 @@ const FEED_SOURCES: FeedSource[] = [
   {
     name: 'GlobeNewswire_Cardiology',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5001-Cardiology/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5001-Cardiology/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['cardiovascular', 'cardiac', 'heart', 'cardiomyopathy', 'hypertension', 'thrombosis', 'license', 'collaboration', 'deal', 'agreement', 'milestone'],
   },
   {
     name: 'GlobeNewswire_Neurology',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5006-Neurology/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5006-Neurology/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['neurology', 'cns', 'alzheimer', 'parkinson', 'epilepsy', 'migraine', 'neurodegenerat', 'license', 'collaboration', 'deal', 'agreement', 'milestone'],
   },
   {
     name: 'GlobeNewswire_Immunology',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5004-Immunology/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5004-Immunology/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['autoimmune', 'immunology', 'rheumatoid', 'lupus', 'psoriasis', 'inflammatory', 'license', 'collaboration', 'deal', 'agreement', 'milestone'],
   },
   {
     name: 'GlobeNewswire_InfectiousDisease',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5005-Infectious%20Disease/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5005-Infectious%20Disease/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['infectious', 'antibiotic', 'antiviral', 'vaccine', 'hiv', 'hepatitis', 'rsv', 'license', 'collaboration', 'deal', 'agreement', 'milestone'],
   },
   {
     name: 'GlobeNewswire_RareDisease',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5009-Rare%20Disease/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5009-Rare%20Disease/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['rare disease', 'orphan', 'gene therapy', 'enzyme replacement', 'cystic fibrosis', 'sma', 'muscular dystrophy', 'license', 'collaboration', 'deal', 'agreement'],
   },
   {
     name: 'GlobeNewswire_Metabolic',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5003-Endocrinology/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5003-Endocrinology/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['metabolic', 'diabetes', 'obesity', 'nash', 'mash', 'glp-1', 'insulin', 'dyslipidemia', 'license', 'collaboration', 'deal', 'agreement', 'milestone'],
   },
   {
     name: 'GlobeNewswire_Ophthalmology',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5007-Ophthalmology/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5007-Ophthalmology/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['ophthalmology', 'retinal', 'macular', 'glaucoma', 'ocular', 'eye', 'license', 'collaboration', 'deal', 'agreement', 'milestone'],
   },
   {
     name: 'GlobeNewswire_Dermatology',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5002-Dermatology/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5002-Dermatology/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['dermatology', 'psoriasis', 'eczema', 'acne', 'skin', 'atopic', 'license', 'collaboration', 'deal', 'agreement', 'milestone'],
   },
   {
     name: 'GlobeNewswire_Respiratory',
     family: 'globenewswire',
-    url: 'https://www.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5008-Respiratory/feedTitle/GlobeNewswire',
+    url: 'https://rss.globenewswire.com/RssFeed/subjectcode/25-Licensing%20Agreements/industry/5008-Respiratory/feedTitle/GlobeNewswire',
     type: 'rss',
     dealKeywords: ['respiratory', 'asthma', 'copd', 'pulmonary', 'cough', 'ipf', 'license', 'collaboration', 'deal', 'agreement', 'milestone'],
   },
