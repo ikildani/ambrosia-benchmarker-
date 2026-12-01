@@ -60,6 +60,7 @@ import {
   toIso2List,
   uniq,
 } from './shared';
+import { extractCodeNames, looksLikeInn, normalizeKey } from '@/lib/radar/drug-name';
 
 const SEARCH_URL = 'https://euclinicaltrials.eu/ctis-public-api/search';
 const RETRIEVE_URL = 'https://euclinicaltrials.eu/ctis-public-api/retrieve/';
@@ -141,6 +142,24 @@ export function mapCtisRecord(raw: CtisRaw, now = new Date()): RegistryRecord {
       if (iv) interventions.push(iv);
     }
   }
+  // CTIS defers the product section of most Phase I trials (search hit product "",
+  // retrieve products []), which left ~2,500 industry trials with no intervention and
+  // so no program. Their public title almost always names the investigational product
+  // ("First-in-human study of OT-A201 …", "… BI 4060107 …", "… petrelintide …").
+  let interventionSource: 'products' | 'title' | null = interventions.length > 0 ? 'products' : null;
+  if (interventions.length === 0) {
+    const phaseText = str(hit.trialPhase) ?? '';
+    const titled = productsFromCtisTitle(
+      str(identifiers.fullTitle) ?? str(hit.ctTitle) ?? str(identifiers.publicTitle),
+      str(hit.shortTitle),
+      /bioequivalence/i.test(phaseText) || ['2', '8'].includes(str(category.trialPhase) ?? ''),
+    );
+    for (const n of titled) {
+      const iv = makeIntervention(n, 'drug', 'experimental');
+      if (iv) interventions.push(iv);
+    }
+    if (titled.length > 0) interventionSource = 'title';
+  }
 
   // Conditions
   const conditions = compact([
@@ -219,8 +238,55 @@ export function mapCtisRecord(raw: CtisRaw, now = new Date()): RegistryRecord {
       status_code: detail.ctPublicStatusCode ?? hit.ctStatus ?? null,
       msc_statuses: mscStatuses,
       detail_fetched: !!raw.detail,
+      intervention_source: interventionSource,
     },
   };
+}
+
+const TITLE_NON_NOVEL_RE = /bioequivalen|bioavailab|generic|biosimilar|formulations? of|film[- ]coated|tablets?\b|capsules?\b|interaction/i;
+
+/**
+ * Investigational products named in a CTIS trial title, for records whose product
+ * section is deferred. Deterministic and conservative:
+ *   - development codes (extractCodeNames, never fuzzy) with an all-caps prefix; a code
+ *     that only extends another one ("MK-2828-002" beside "MK-2828") or equals the
+ *     sponsor protocol code (shortTitle) is a protocol number, not a product;
+ *   - otherwise exactly one INN-shaped word, and only when the title does not read as a
+ *     bioequivalence / formulation / interaction study of an existing medicine;
+ *   - nothing for bioequivalence trials, and nothing when more than two candidates remain
+ *     (combination or comparator titles are ambiguous).
+ */
+export function productsFromCtisTitle(title: string | null, shortTitle: string | null, bioequivalence: boolean): string[] {
+  if (!title || bioequivalence) return [];
+  const text = title.replace(/[\u2010-\u2015\u2212]/g, '-');
+  const protocolKey = shortTitle ? normalizeKey(shortTitle.replace(/[\u2010-\u2015\u2212]/g, '-')) : null;
+  const codes = extractCodeNames(text).filter(c => {
+    const prefix = c.match(/^[A-Za-z]+/)?.[0] ?? '';
+    if (prefix.length < 2 || prefix !== prefix.toUpperCase()) return false;
+    // Biomarker / mutation tokens ("KRASG12C", "EGFR-L858R") are not products.
+    if (/^(KRAS|NRAS|HRAS|BRAF|EGFR|HER|ERBB|FGFR|IDH|KIT|PIK3CA|ALK|RET|MET|ROS|NTRK|BRCA|TP53|JAK)/.test(prefix)) return false;
+    // Trial acronyms with a year ("LAMSA2020", "DART2019") are study names, not products.
+    if (prefix.length >= 4 && /^-?(19[89]\d|20[0-4]\d)$/.test(c.slice(prefix.length))) return false;
+    // Part of a longer token ("MB-CART2019.1" must not yield "CART2019").
+    const body = c.slice(prefix.length).replace(/^-/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const glued = new RegExp(`[A-Za-z0-9\\]][-]?${prefix}[- ]?${body}`, 'i');
+    return !glued.test(text);
+  });
+  const keys = codes.map(c => normalizeKey(c));
+  const kept = codes.filter((c, i) => {
+    if (protocolKey && keys[i] === protocolKey) return false;
+    return !codes.some((o, j) => j !== i && c.length > o.length && c.toUpperCase().startsWith(`${o.toUpperCase()}-`));
+  });
+  if (kept.length > 0) return kept.length <= 2 ? kept : [];
+  // A comma list of agents ("budesonide, glycopyrronium, and formoterol") is a combination
+  // whose other members carry no INN stem; one stem word would misname the program.
+  // Healthy-volunteer PK studies name probe and co-medications ("how long aticaprant stays
+  // in … rabeprazole"), so a lone stem word there is not reliably the test product.
+  if (/healthy (volunteers|participants|subjects|adults|men|women|people)/i.test(text)) return [];
+  if (TITLE_NON_NOVEL_RE.test(text) || /\b[A-Za-z]+, [A-Za-z]+,? (and|or) [A-Za-z]+/.test(text)) return [];
+  const inns = new Map<string, string>();
+  for (const w of text.split(/[^A-Za-z-]+/)) if (w.length >= 6 && looksLikeInn(w) && !inns.has(w.toLowerCase())) inns.set(w.toLowerCase(), w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  return inns.size === 1 ? [...inns.values()] : [];
 }
 
 export async function ctisSearch(page: number, size = PAGE_SIZE, signal?: AbortSignal, criteria: Record<string, unknown> = {}) {
