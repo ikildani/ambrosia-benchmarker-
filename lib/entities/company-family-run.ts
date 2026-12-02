@@ -2,6 +2,8 @@
  * Corporate families — the job (migration 193; rules in ./company-family.ts).
  *
  * 1. name_parent: rows whose name declares a parent, resolved with resolveCompany.
+ * 1b. brand_parent (207): rows whose name starts with a listed group's house brand (BRAND_PARENTS),
+ *    the parent pinned by its company_listings row.
  * 2. acquisition_codes: radar_company_code_pairs() pairs with a company acquisition between them.
  * 3. email_domain: radar_company_domain_members() clusters; Chinese-name rows sharing a brand.
  * 4. model: domain clusters and code-sharing pairs the rules leave open, at most maxModelCalls a
@@ -18,8 +20,11 @@ import {
   MODEL_ANSWER_JSON_SCHEMA,
   ModelAnswer,
   SERVICE_DOMAINS,
+  BRAND_PARENTS,
   acquisitionProposal,
   brandGroups,
+  brandParentFor,
+  brandParentProposals,
   buildReviewPrompt,
   hasCjk,
   membersHash,
@@ -35,7 +40,7 @@ import {
 export const FAMILY_MODEL = 'claude-opus-5';
 const PAGE = 1000;
 const MAX_DOMAIN_MEMBERS = 25;
-const SOURCE_RANK: Record<RelationProposal['source'], number> = { name_parent: 0, acquisition_codes: 1, email_domain: 2, model: 3 };
+const SOURCE_RANK: Record<RelationProposal['source'], number> = { name_parent: 0, brand_parent: 1, acquisition_codes: 2, email_domain: 3, model: 4 };
 
 /** Minimal Messages client so tests can inject a fake. */
 export interface FamilyModelClient {
@@ -152,6 +157,56 @@ async function nameParentProposals(db: Db, unresolved: string[]): Promise<Relati
   return found.filter((p): p is RelationProposal => p !== null);
 }
 
+// ─── 1b. brand_parent ───────────────────────────────────────────────────────
+
+/**
+ * Parent rows of BRAND_PARENTS: the company holding that listed listing whose name agrees with the
+ * listed name (a wrong CIK can attach a listing to an unrelated row), preferring a family root.
+ */
+export async function loadBrandParents(db: Db): Promise<Map<string, { id: string; name: string; family_id: string | null; listed_name: string }>> {
+  const out = new Map<string, { id: string; name: string; family_id: string | null; listed_name: string }>();
+  const tickers = [...new Set(BRAND_PARENTS.map(b => b.ticker))];
+  const { data, error } = await db
+    .from('company_listings')
+    .select('exchange, ticker, listed_name, company_id, companies!inner(id, name, name_variations, family_id, pipeline_assets_count, merged_into)')
+    .eq('listing_status', 'listed')
+    .in('ticker', tickers);
+  if (error) throw new Error(`brand parents: ${error.message}`);
+  type Row = { exchange: string; ticker: string; listed_name: string; companies: { id: string; name: string; name_variations: string[] | null; family_id: string | null; pipeline_assets_count: number | null; merged_into: string | null } };
+  const rows = (data ?? []) as unknown as Row[];
+  for (const b of BRAND_PARENTS) {
+    const key = `${b.exchange}:${b.ticker}`;
+    const cands = rows
+      .filter(r => r.exchange === b.exchange && r.ticker === b.ticker && !r.companies.merged_into)
+      // The parent row must itself carry the brand or the listed name (Roche must never be Rogers Corp).
+      // Primary name equal to the listed name, or any of its names carrying this brand ("Merck KGaA" with
+      // the variation "Merck Group" must not become the parent of MSD rows through Merck & Co.'s listing).
+      .filter(r => nameKeyLoose(r.companies.name) === nameKeyLoose(r.listed_name)
+        || [r.companies.name, ...(r.companies.name_variations ?? [])].some(n => brandParentFor(n)?.ticker === b.ticker))
+      .sort((x, y) => Number(y.companies.family_id === y.companies.id) - Number(x.companies.family_id === x.companies.id)
+        || (y.companies.pipeline_assets_count ?? 0) - (x.companies.pipeline_assets_count ?? 0));
+    if (cands[0]) out.set(key, { id: cands[0].companies.id, name: cands[0].companies.name, family_id: cands[0].companies.family_id, listed_name: cands[0].listed_name });
+  }
+  return out;
+}
+
+function nameKeyLoose(s: string | null | undefined): string {
+  return (s ?? '').toLowerCase().replace(/\b(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|ag|sa|se|nv|holding|holdings|group|a\/s|as)\b/g, ' ').replace(/[^a-z0-9\u4e00-\u9fff]+/g, '');
+}
+
+export async function brandProposals(db: Db): Promise<RelationProposal[]> {
+  const parents = await loadBrandParents(db);
+  const rows: { id: string; name: string; family_id: string | null }[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db.from('companies').select('id, name, family_id')
+      .is('merged_into', null).eq('owner_type', 'industry').order('id').range(from, from + PAGE - 1);
+    if (error) throw new Error(`brand candidates: ${error.message}`);
+    rows.push(...((data ?? []) as typeof rows));
+    if ((data ?? []).length < PAGE) break;
+  }
+  return brandParentProposals(rows, parents);
+}
+
 // ─── 3. domain clusters ─────────────────────────────────────────────────────
 
 interface DomainRow { domain: string; company_id: string; via: string; n: number }
@@ -183,7 +238,7 @@ export async function runCompanyFamilies(db: Db, opts: FamilyRunOptions = {}): P
   const model = opts.model ?? FAMILY_MODEL;
   const result: FamilyRunResult = {
     dry_run: dryRun,
-    proposals: { name_parent: 0, acquisition_codes: 0, email_domain: 0, model: 0 },
+    proposals: { name_parent: 0, brand_parent: 0, acquisition_codes: 0, email_domain: 0, model: 0 },
     written: 0,
     skipped_human: 0,
     unresolved_parents: [],
@@ -201,6 +256,13 @@ export async function runCompanyFamilies(db: Db, opts: FamilyRunOptions = {}): P
   // 1. name_parent
   try {
     proposals.push(...await nameParentProposals(db, result.unresolved_parents));
+  } catch (e) {
+    result.errors.push(e instanceof Error ? e.message : String(e));
+  }
+
+  // 1b. brand_parent (207)
+  try {
+    proposals.push(...await brandProposals(db));
   } catch (e) {
     result.errors.push(e instanceof Error ? e.message : String(e));
   }

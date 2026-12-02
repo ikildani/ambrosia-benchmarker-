@@ -3,6 +3,8 @@ import {
   ModelAnswer,
   acquisitionProposal,
   brandGroups,
+  brandParentFor,
+  brandParentProposals,
   buildReviewPrompt,
   cjkBrandBigrams,
   membersHash,
@@ -173,5 +175,45 @@ describe('model adjudication', () => {
 
   it('hashes members independent of order', () => {
     expect(membersHash([{ id: 'b' }, { id: 'a' }])).toBe(membersHash([{ id: 'a' }, { id: 'b' }]));
+  });
+});
+
+describe('brand_parent (207)', () => {
+  it.each([
+    ['Janssen Vaccines & Prevention B.V.', 'JNJ'],
+    ['GlaxoSmithKline Biologicals SA', 'GSK'],
+    ['Merck Sharp & Dohme (Sweden) AB', 'MRK'],
+    ['MSD R&D (China) Co., Ltd.', 'MRK'],
+    ['Shire Human Genetic Therapies, Inc.', '4502'],
+    ['Biogen Idec Research Ltd', 'BIIB'],
+    ['北京远大九和药业有限公司', '00512'],
+    ['天津天士力（辽宁）制药有限责任公司', '600535'],
+  ])('%s -> %s', (name, ticker) => {
+    expect(brandParentFor(name)?.ticker).toBe(ticker);
+  });
+
+  it.each([
+    'Sanofi Pasteur MSD',                       // joint venture: two groups
+    'Sanofi/Regeneron',                         // co-sponsor string
+    "Pfizer's Upjohn has merged with Mylan to form Viatris Inc.",
+    'MSD Wellcome Trust Hilleman Laboratories Pvt. Ltd.',
+    'Sichuan Kelun-Biotech Biopharmaceutical Co., Ltd. and Harbour BioMed',
+    'Biogenera SpA',                            // not Biogen
+    'Merck Oncology',                           // "Merck" alone is two companies
+    'Endo USA Inc.',
+    '雷允上药业集团有限公司',
+  ])('no brand parent for %s', (name) => {
+    expect(brandParentFor(name)).toBeNull();
+  });
+
+  it('proposes subsidiary links to the pinned parent, skipping rows already in its family', () => {
+    const parents = new Map([['NYSE:JNJ', { id: 'jnj', name: 'Johnson & Johnson', family_id: 'jnj', listed_name: 'JOHNSON & JOHNSON' }]]);
+    const props = brandParentProposals([
+      { id: 'a', name: 'Janssen Sciences Ireland UC' },
+      { id: 'b', name: 'Janssen Research & Development, LLC', family_id: 'jnj' },
+      { id: 'jnj', name: 'Johnson & Johnson', family_id: 'jnj' },
+      { id: 'c', name: 'GlaxoSmithKline Biologicals' },
+    ], parents);
+    expect(props).toEqual([expect.objectContaining({ company_id: 'a', parent_id: 'jnj', relation: 'subsidiary', source: 'brand_parent', decided_by: 'rule' })]);
   });
 });

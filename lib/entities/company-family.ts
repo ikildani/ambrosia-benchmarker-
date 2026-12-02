@@ -19,6 +19,10 @@
  *                      same brand (四川科伦药业 / 广西科伦制药 / 湖南科伦制药 on kelun.com). A domain
  *                      alone is not enough: it also reaches CROs and the foreign licensors whose
  *                      China trials a licensee runs.
+ *   brand_parent       (207) the row's name starts with a house brand that only one listed group
+ *                      uses ("Janssen Vaccines & Prevention B.V." -> Johnson & Johnson, "GlaxoSmithKline
+ *                      Biologicals" -> GSK, 远大医药（中国） -> Grand Pharma); BRAND_PARENTS is a curated
+ *                      table, each parent pinned by its exchange listing, never a fuzzy name.
  *   model              domain clusters and code-sharing pairs the rules cannot settle (Simcere =
  *                      先声, Roche + Chugai), adjudicated with the evidence in the prompt and accepted
  *                      at confidence ≥ MODEL_MIN_CONFIDENCE.
@@ -28,7 +32,7 @@ import { createHash } from 'crypto';
 import { z } from 'zod';
 
 export type FamilyRelation = 'same_entity' | 'subsidiary';
-export type FamilySource = 'name_parent' | 'email_domain' | 'acquisition_codes' | 'model';
+export type FamilySource = 'name_parent' | 'brand_parent' | 'email_domain' | 'acquisition_codes' | 'model';
 
 export interface FamilyCompany {
   id: string;
@@ -84,6 +88,138 @@ export function parentPhrase(name: string | null | undefined): string | null {
     return parent;
   }
   return null;
+}
+
+// ─── brand_parent ───────────────────────────────────────────────────────────
+
+export interface BrandParent {
+  /** Human label, carried into evidence. */
+  brand: string;
+  /** Matched at the start of the name (after an optional "The " or a Chinese place prefix). */
+  pattern: RegExp;
+  /** The parent's listing in company_listings (status listed); its company row is the parent. */
+  exchange: string;
+  ticker: string;
+}
+
+/**
+ * House brands used by exactly one listed group. Only brands that no unrelated company shares are
+ * here: "Merck" alone (Merck & Co vs Merck KGaA), "Endo", "Kite", "Fosun" (stakes, not control),
+ * private groups (Boehringer, Servier, Menarini) and parents without a listing row are left out.
+ */
+export const BRAND_PARENTS: readonly BrandParent[] = [
+  { brand: 'Janssen', pattern: /^janssen\b/i, exchange: 'NYSE', ticker: 'JNJ' },
+  { brand: 'Johnson & Johnson', pattern: /^johnson\s*(&|and)\s*johnson\b/i, exchange: 'NYSE', ticker: 'JNJ' },
+  { brand: 'Tibotec', pattern: /^tibotec\b/i, exchange: 'NYSE', ticker: 'JNJ' },
+  { brand: 'GlaxoSmithKline', pattern: /^(glaxo\s*smith\s*kline?|glaxosmithklin|glaxo wellcome|gsk\b|viiv healthcare\b)/i, exchange: 'NYSE', ticker: 'GSK' },
+  { brand: 'Sanofi', pattern: /^(sanofi\b|sanofi-|genzyme\b)/i, exchange: 'EURONEXT', ticker: 'SAN' },
+  // Roche: SIX lists the issuer as RO / ROP (the ROG certificate is not on the issuers list).
+  { brand: 'Roche', pattern: /^(roche\b|f\.? ?hoffmann[\s-]*la[\s-]*roche|hoffmann[\s-]*la[\s-]*roche|genentech\b)/i, exchange: 'SIX', ticker: 'RO' },
+  { brand: 'Novartis', pattern: /^novartis\b/i, exchange: 'SIX', ticker: 'NOVN' },
+  { brand: 'Pfizer', pattern: /^pfizer\b/i, exchange: 'NYSE', ticker: 'PFE' },
+  { brand: 'Merck Sharp & Dohme', pattern: /^(merck\s*sharp\s*(&|and)?\s*d[oa]hme?\b|msd\b)/i, exchange: 'NYSE', ticker: 'MRK' },
+  { brand: 'UCB', pattern: /^ucb\b/i, exchange: 'EURONEXT', ticker: 'UCB' },
+  { brand: 'Teva', pattern: /^teva\b/i, exchange: 'NYSE', ticker: 'TEVA' },
+  { brand: 'Takeda', pattern: /^(takeda\b|shire\b)/i, exchange: 'JPX', ticker: '4502' },
+  { brand: 'AstraZeneca', pattern: /^(astrazeneca\b|medimmune\b)/i, exchange: 'NYSE', ticker: 'AZN' },
+  { brand: 'Abbott', pattern: /^abbott\b/i, exchange: 'NYSE', ticker: 'ABT' },
+  { brand: 'Baxter', pattern: /^baxter\b/i, exchange: 'NYSE', ticker: 'BAX' },
+  { brand: 'Eli Lilly', pattern: /^(eli\s+lilly\b|lilly\b)/i, exchange: 'NYSE', ticker: 'LLY' },
+  { brand: 'Daiichi Sankyo', pattern: /^daiichi[\s-]*(sankyo\b|pharmaceutical)/i, exchange: 'JPX', ticker: '4568' },
+  { brand: 'Astellas', pattern: /^astellas\b/i, exchange: 'JPX', ticker: '4503' },
+  { brand: 'Otsuka', pattern: /^otsuka\b/i, exchange: 'JPX', ticker: '4578' },
+  { brand: 'Shionogi', pattern: /^shionogi\b/i, exchange: 'JPX', ticker: '4507' },
+  { brand: 'Eisai', pattern: /^eisai\b/i, exchange: 'JPX', ticker: '4523' },
+  { brand: 'Kyowa Kirin', pattern: /^kyowa\s+(hakko\s+)?kirin\b/i, exchange: 'JPX', ticker: '4151' },
+  { brand: 'Sumitomo Pharma', pattern: /^sumitomo\s+(dainippon\s+)?pharma/i, exchange: 'JPX', ticker: '4506' },
+  { brand: 'Ono Pharmaceutical', pattern: /^ono\s+pharma/i, exchange: 'JPX', ticker: '4528' },
+  { brand: 'Bristol-Myers Squibb', pattern: /^(bristol[\s-]*m(yers|\.)\s*squibb|celgene\b)/i, exchange: 'NYSE', ticker: 'BMY' },
+  { brand: 'Gilead', pattern: /^gilead\b/i, exchange: 'NASDAQ', ticker: 'GILD' },
+  { brand: 'Amgen', pattern: /^amgen\b/i, exchange: 'NASDAQ', ticker: 'AMGN' },
+  { brand: 'Biogen', pattern: /^biogen(\s|,|$|\s*idec)/i, exchange: 'NASDAQ', ticker: 'BIIB' },
+  { brand: 'Novo Nordisk', pattern: /^novo\s*nordisk\b/i, exchange: 'NYSE', ticker: 'NVO' },
+  { brand: 'Viatris', pattern: /^(viatris\b|mylan\b)/i, exchange: 'NASDAQ', ticker: 'VTRS' },
+  { brand: 'Regeneron', pattern: /^regeneron\b/i, exchange: 'NASDAQ', ticker: 'REGN' },
+  { brand: 'Alcon', pattern: /^alcon\b/i, exchange: 'NYSE', ticker: 'ALC' },
+  { brand: 'Sandoz', pattern: /^sandoz\b/i, exchange: 'SIX', ticker: 'SDZ' },
+  { brand: 'Galderma', pattern: /^galderma\b/i, exchange: 'SIX', ticker: 'GALD' },
+  { brand: 'Moderna', pattern: /^moderna(tx)?\b/i, exchange: 'NASDAQ', ticker: 'MRNA' },
+  { brand: 'BioNTech', pattern: /^biontech\b/i, exchange: 'NASDAQ', ticker: 'BNTX' },
+  { brand: "Dr. Reddy's", pattern: /^dr\.?\s*reddy/i, exchange: 'NYSE', ticker: 'RDY' },
+  { brand: 'Organon', pattern: /^organon\b/i, exchange: 'NYSE', ticker: 'OGN' },
+  { brand: 'Ipsen', pattern: /^ipsen\b/i, exchange: 'EURONEXT', ticker: 'IPN' },
+  { brand: 'Grifols', pattern: /^grifols\b/i, exchange: 'NASDAQ', ticker: 'GRFS' },
+  { brand: 'CSL', pattern: /^(csl\b|seqirus\b)/i, exchange: 'ASX', ticker: 'CSL' },
+  { brand: 'AbbVie', pattern: /^(abbvie\b|allergan\b)/i, exchange: 'NYSE', ticker: 'ABBV' },
+  { brand: 'Celltrion', pattern: /^celltrion\b/i, exchange: 'KRX', ticker: '068270' },
+  { brand: 'Hanmi', pattern: /^hanmi\s+pharm/i, exchange: 'KRX', ticker: '128940' },
+  { brand: 'Yuhan', pattern: /^yuhan\b/i, exchange: 'KRX', ticker: '000100' },
+  { brand: 'Hengrui', pattern: /^((jiangsu\s+)?hengrui\b|恒瑞医药)/i, exchange: 'SSE', ticker: '600276' },
+  { brand: 'Kelun', pattern: /^((sichuan\s+)?kelun\b|科伦)/i, exchange: 'SZSE', ticker: '002422' },
+  { brand: 'Tasly', pattern: /^(tasly\b|天士力)/i, exchange: 'SSE', ticker: '600535' },
+  { brand: 'Livzon', pattern: /^(livzon\b|丽珠)/i, exchange: 'SZSE', ticker: '000513' },
+  { brand: 'CSPC', pattern: /^(cspc\b|石药集团)/i, exchange: 'HKEX', ticker: '01093' },
+  { brand: 'Hansoh', pattern: /^(hansoh\b|翰森|豪森药业)/i, exchange: 'HKEX', ticker: '03692' },
+  { brand: 'Simcere', pattern: /^(simcere\b|先声)/i, exchange: 'HKEX', ticker: '02096' },
+  { brand: 'Grand Pharma', pattern: /^(grand\s*pharma\b|远大(医药|生命科学|赛威信|蜀阳|九和|碑林|医学营养|生物制药))/i, exchange: 'HKEX', ticker: '00512' },
+  { brand: 'Innovent', pattern: /^(innovent\s+bio|信达生物)/i, exchange: 'HKEX', ticker: '01801' },
+];
+
+/** "北京远大九和药业" -> "远大九和药业": a leading Chinese province/city prefix is not part of the brand. */
+function stripCnPlace(name: string): string {
+  for (const p of [...CN_PLACES].sort((a, b) => b.length - a.length)) if (name.startsWith(p)) return name.slice(p.length).replace(/^[市省]/, '');
+  return name;
+}
+
+/**
+ * The house brands a company name starts with, or matches anywhere (for the conflict check). A name
+ * that carries two groups' brands ("Sanofi Pasteur MSD", "Sanofi/Regeneron") is a joint venture or
+ * a co-sponsor string and gets no brand parent.
+ */
+export function brandParentFor(name: string | null | undefined): BrandParent | null {
+  const raw = (name ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  if (!raw || /[/;]|\bmerged\b|\bjoint venture\b|\bwellcome trust\b|\bgeneric pharmaceutical business\b/i.test(raw)) return null;
+  // Co-sponsor strings: "Sichuan Kelun-Biotech Co., Ltd. and Harbour BioMed".
+  if (/\b(ltd|limited|inc|corp|co|gmbh|ag|sa|llc|plc|bv|nv)\.?,?\s+(and|&)\s+\S/i.test(raw)) return null;
+  const s = raw.replace(/^the\s+/i, '');
+  const cn = stripCnPlace(s);
+  const lead = BRAND_PARENTS.filter(b => b.pattern.test(s) || b.pattern.test(cn));
+  const leadParents = new Set(lead.map(b => `${b.exchange}:${b.ticker}`));
+  if (leadParents.size !== 1) return null;
+  // Another group's brand anywhere in the name (after a comma, in a parenthesis) -> ambiguous.
+  const words = s.split(/[\s,()（）&+]+/).map((_, i, a) => a.slice(i).join(' ')).filter(Boolean);
+  for (const b of BRAND_PARENTS) {
+    if (leadParents.has(`${b.exchange}:${b.ticker}`)) continue;
+    if (words.some(w => b.pattern.test(w))) return null;
+  }
+  return lead[0];
+}
+
+export interface BrandCandidate { id: string; name: string; family_id?: string | null }
+
+/** Proposals for rows whose name starts with a listed group's house brand. parents: "EX:TICKER" -> parent row. */
+export function brandParentProposals(
+  rows: readonly BrandCandidate[],
+  parents: ReadonlyMap<string, { id: string; name: string; family_id?: string | null; listed_name: string }>,
+): RelationProposal[] {
+  const out: RelationProposal[] = [];
+  for (const r of rows) {
+    const b = brandParentFor(r.name);
+    if (!b) continue;
+    const parent = parents.get(`${b.exchange}:${b.ticker}`);
+    if (!parent || parent.id === r.id) continue;
+    if (r.family_id && parent.family_id && r.family_id === parent.family_id) continue;
+    out.push({
+      company_id: r.id,
+      parent_id: parent.id,
+      relation: 'subsidiary',
+      source: 'brand_parent',
+      decided_by: 'rule',
+      confidence: 0.95,
+      evidence: { name: r.name, brand: b.brand, parent_listing: `${b.exchange}:${b.ticker}`, parent_listed_name: parent.listed_name, parent_name: parent.name },
+    });
+  }
+  return out;
 }
 
 // ─── email_domain: Chinese brand tokens ─────────────────────────────────────

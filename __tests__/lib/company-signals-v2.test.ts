@@ -7,7 +7,8 @@ import {
   matchListings, parseAsxCsv, parseCsv, parseEuronextCsv, parseKrxHtml, parseSecTickersExchange, parseSseJson,
   parseSzseRows, parseTickerSuffix, parseTsxJson, listingRow, type ListingEntry,
 } from '@/lib/ingestion/listings';
-import { awardDate, matchNihProjects, nihYearsToFetch, type NihProject } from '@/lib/ingestion/nih-grants';
+import { awardDate, matchNihProjects, nihOrgCountry, nihProgram, nihYearsToFetch, type NihProject } from '@/lib/ingestion/nih-grants';
+import { isUkSubject, matchChCompany, runCompaniesHouse, sh01Events } from '@/lib/ingestion/companies-house';
 import { candidateKeyIndex, decideFiler, filerProfile, parseCikLookupLine, scanCikLookup } from '@/lib/ingestion/edgar-filers';
 import { convertRowToUsd, extractFinancialRows, reportingBasis, type CompanyFacts } from '@/lib/ingestion/company-financials';
 import { enrichStep, modeForHour } from '@/lib/ingestion/company-signals';
@@ -96,6 +97,52 @@ describe('listing parsers', () => {
   });
 });
 
+describe('matchListings 207 guards', () => {
+  it('drops a stored CIK whose SEC name disagrees, and takes a share line of the stored ticker exchange', () => {
+    const entries = [
+      entry({ exchange: 'NYSE', ticker: 'ROG', nameEn: 'ROGERS CORP', cik: '84748' }),
+      entry({ exchange: 'NASDAQ', ticker: 'AMGN', nameEn: 'AMGEN INC', cik: '318154' }),
+      entry({ exchange: 'SIX', ticker: 'RO', nameEn: 'Roche Holding AG' }),
+      entry({ exchange: 'SIX', ticker: 'ROP', nameEn: 'Roche Holding AG' }),
+    ];
+    const { matches } = matchListings([
+      subject('roche', 'Roche', { cik: '84748', ticker: 'ROG.SW', name_variations: ['Roche Holding AG'] }),
+      subject('hzn', 'Horizon Therapeutics', { cik: '318154', name_variations: ['Amgen Rare Disease'] }),
+    ], entries);
+    expect(matches.map(m => `${m.companyId}:${m.entry.exchange}:${m.entry.ticker}:${m.method}`).sort()).toEqual([
+      'hzn:NASDAQ:AMGN:cik', 'roche:SIX:RO:ticker', 'roche:SIX:ROP:ticker',
+    ]);
+  });
+});
+
+describe('Companies House (207)', () => {
+  it('is a no-op without a key', async () => {
+    const r = await runCompaniesHouse({} as never, { env: {} as NodeJS.ProcessEnv });
+    expect(r.skipped).toMatch(/COMPANIES_HOUSE_API_KEY/);
+  });
+
+  it('picks UK subjects, matches one exact company, turns SH01 filings into events', () => {
+    expect(isUkSubject(subject('a', 'Oxford Biomedica plc'))).toBe(true);
+    expect(isUkSubject(subject('b', 'Acme Inc.', { country: 'US' }))).toBe(false);
+    expect(isUkSubject(subject('c', 'Acme Inc.', { country: 'GB' }))).toBe(true);
+    const s = subject('x', 'Apollo Therapeutics Ltd', { country: 'GB' });
+    expect(matchChCompany(s, [
+      { title: 'APOLLO THERAPEUTICS LIMITED', company_number: '10044427', company_type: 'ltd' },
+      { title: 'APOLLO THERAPEUTICS UK LIMITED', company_number: '1', company_type: 'ltd' },
+    ])?.company_number).toBe('10044427');
+    expect(matchChCompany(s, [
+      { title: 'APOLLO THERAPEUTICS LIMITED', company_number: '2', company_type: 'ltd' },
+      { title: 'Apollo Therapeutics Ltd', company_number: '3', company_type: 'ltd' },
+    ])).toBeNull();
+    const ev = sh01Events('x', { title: 'APOLLO THERAPEUTICS LIMITED', company_number: '10044427' }, [
+      { type: 'SH01', transaction_id: 'T1', date: '2024-03-10', description_values: { date: '2024-02-28', capital: [{ figure: '1,234.5', currency: 'GBP' }] } },
+      { type: 'SH02', transaction_id: 'T2', date: '2024-03-10' },
+    ], new Date('2026-12-01T00:00:00Z'));
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ event_type: 'share_allotment', announced_at: '2024-02-28', source: 'companies_house', source_id: '10044427:T1', currency: 'GBP', amount_usd: null });
+  });
+});
+
 describe('matchListings', () => {
   const entries: ListingEntry[] = [
     entry({ exchange: 'ASX', ticker: 'NEU', nameEn: 'NEUREN PHARMACEUTICALS LIMITED' }),
@@ -167,6 +214,28 @@ describe('NIH SBIR/STTR matching', () => {
     expect(r.rows[0]).toMatchObject({ awarded_at: '2024-05-01', source_url: 'https://reporter.nih.gov/project-details/1', org_name: 'VIDASYM, INC.' });
   });
 
+  it('207: classifies programs and matches contracts / research awards, foreign awards only in-country', () => {
+    expect(nihProgram({ activity_code: 'N01', project_num: 'N01AI60012-3-0-1' })).toBe('nih_contract');
+    expect(nihProgram({ activity_code: 'N44' })).toBe('nih_contract');
+    expect(nihProgram({ activity_code: 'R01' })).toBe('nih_research');
+    expect(nihProgram({ activity_code: 'R44' })).toBe('nih_sbir');
+    expect(nihOrgCountry({ organization: { org_country: 'GERMANY' } })).toBe('DE');
+    expect(nihOrgCountry({ organization: { org_country: 'UNITED STATES', org_state: 'MA' } })).toBe('US');
+    const subs = [
+      subject('a', 'Alnylam Pharmaceuticals, Inc.', { company_type: 'large_pharma' }),
+      subject('b', 'Myelo Therapeutics GmbH', { country: 'DE' }),
+      subject('c', 'Myelo Therapeutics Inc.', { country: 'US' }),
+      subject('d', 'Circadian Technologies Ltd.', { country: 'US' }),
+    ];
+    const r = matchNihProjects(subs, [
+      p(10, 'ALNYLAM PHARMACEUTICALS', 'MA', { activity_code: 'N01', project_num: 'N01AI60012-3-0-1', organization_type: { name: 'Domestic For-Profits' } }),
+      p(11, 'MYELO THERAPEUTICS GMBH', '', { activity_code: 'R01', organization: { org_name: 'MYELO THERAPEUTICS GMBH', org_country: 'GERMANY' } }),
+      p(12, 'CIRCADIAN TECHNOLOGIES, INC.', 'MA', { activity_code: 'R43' }),
+    ]);
+    expect(r.rows.map(x => [x.company_id, x.award_id, x.program])).toEqual([['a', '10', 'nih_contract'], ['b', '11', 'nih_research']]);
+    expect(r.skippedCountry).toBe(2); // US-placed Myelo row for the German award; non-US legal form for the US award
+  });
+
   it('award date falls back to project start, then the fiscal year start', () => {
     expect(awardDate({ fiscal_year: 2020, project_start_date: '2020-02-01T00:00:00' })).toBe('2020-02-01');
     expect(awardDate({ fiscal_year: 2020 })).toBe('2019-10-01');
@@ -174,7 +243,7 @@ describe('NIH SBIR/STTR matching', () => {
 
   it('backfills fiscal years, then refreshes the latest two', () => {
     const now = new Date('2026-11-24T00:00:00Z'); // FY2027
-    expect(nihYearsToFetch(null, now, 6)).toEqual([2008, 2009, 2010, 2011, 2012, 2013]);
+    expect(nihYearsToFetch(null, now, 6)).toEqual([1985, 1986, 1987, 1988, 1989, 1990]);
     expect(nihYearsToFetch(2025, now, 6)).toEqual([2025, 2026, 2027]);
     expect(nihYearsToFetch(2028, now, 6)).toEqual([2026, 2027]);
   });
@@ -255,6 +324,16 @@ describe('cron rotation', () => {
     expect(modeForHour(6)).toBe('enrich');
     expect(modeForHour(18)).toBe('enrich');
     expect(modeForHour(0)).toBe('financials');
+  });
+
+  it('enrich step: Companies House on even evenings once a key is set (207)', () => {
+    const even = new Date('2026-11-24T18:20:00Z');
+    const odd = new Date('2026-11-25T18:20:00Z');
+    const st = { listingsRunAt: '2026-11-23T06:20:00Z', edgarPending: 0, companiesHouseKey: true };
+    expect(enrichStep(st, even)).toBe('companies_house');
+    expect(enrichStep(st, odd)).toBe('nih_grants');
+    expect(enrichStep({ ...st, companiesHouseKey: false }, even)).toBe('nih_grants');
+    expect(enrichStep({ listingsRunAt: '2026-11-25T06:20:00Z', edgarPending: 5 }, new Date('2026-11-29T06:20:00Z'))).toBe('listing_dates'); // Sunday
   });
 
   it('enrich step: listings weekly, else EDGAR in the morning while pending, NIH in the evening', () => {
