@@ -22,7 +22,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import { readSyncCursor, writeSyncCursor } from '@/lib/radar/sync-cursor';
-import { secNameMatches } from './sec-name-match';
+import { lifeScienceNameMismatch, normalizeFilerName, secNameMatches } from './sec-name-match';
 
 // ═══════════════════════════════════════════════════════════════════════
 // CONSTANTS
@@ -253,7 +253,7 @@ export function buildCikIndex(entries: SecTickerEntry[]): CikIndex {
 export function matchCikEntry(
   company: { name: string; ticker?: string | null; name_variations?: string[] | null },
   index: CikIndex,
-): { cik: string; method: 'ticker' | 'name' | 'name_strict'; title: string } | null {
+): { cik: string; method: 'ticker' | 'name' | 'name_strict'; title: string; needsSicCheck?: boolean } | null {
   const rawTicker = (company.ticker || '').toUpperCase().trim();
   if (rawTicker) {
     // "NASDAQ:MRNA" -> MRNA (exchange prefix); "BRK.B" -> BRK (share class).
@@ -266,15 +266,18 @@ export function matchCikEntry(
     }
   }
   const names = [company.name, ...(company.name_variations ?? [])].filter(Boolean);
+  // Name matches: a life-science company name whose filer name is not one ("Celsius Therapeutics" ->
+  // Celsius Holdings, "Frontier Medicines" -> Frontier Group Holdings; migration 210) is only a candidate:
+  // resolveCiks keeps it when SEC's SIC code is a health-care code or a former filer name is ours.
   for (const n of names) {
     const hits = index.byLooseName.get(looseCompanyKey(n));
-    if (hits && hits.length === 1) return { cik: stripCik(hits[0].cik_str), method: 'name', title: hits[0].title };
+    if (hits && hits.length === 1) return { cik: stripCik(hits[0].cik_str), method: 'name', title: hits[0].title, ...(lifeScienceNameMismatch(n, hits[0].title) ? { needsSicCheck: true } : {}) };
   }
   for (const n of names) {
     const key = normalizeCompanyKey(n);
     if (key.length < 4) continue;
     const hits = index.byStrictName.get(key);
-    if (hits && hits.length === 1) return { cik: stripCik(hits[0].cik_str), method: 'name_strict', title: hits[0].title };
+    if (hits && hits.length === 1) return { cik: stripCik(hits[0].cik_str), method: 'name_strict', title: hits[0].title, ...(lifeScienceNameMismatch(n, hits[0].title) ? { needsSicCheck: true } : {}) };
   }
   return null;
 }
@@ -709,6 +712,25 @@ interface CompanyLite {
  * name matches an SEC registrant uniquely. Writes companies.cik. Returns the
  * number of companies newly resolved.
  */
+/** Health-care SIC codes (mirrors HEALTH_SICS in edgar-filers.ts, which imports this module). */
+const HEALTH_CARE_SICS: ReadonlySet<string> = new Set(['2833', '2834', '2835', '2836', '3841', '3842', '3845', '5122', '8071', '8090', '8731', '8733']);
+
+/**
+ * SEC submissions check for a name-only CIK candidate (migration 210): the filer's SIC is a health-care
+ * code, or one of its former names is one of ours (EyePoint Pharmaceuticals -> EyePoint, Inc.).
+ */
+export async function filerIsHealthCare(cik: string, names: string[]): Promise<boolean> {
+  try {
+    const sub = await secGetJson<{ sic?: string; formerNames?: Array<{ name?: string }> }>(`https://data.sec.gov/submissions/CIK${padCik(cik)}.json`);
+    if (!sub) return false;
+    if (sub.sic && HEALTH_CARE_SICS.has(String(sub.sic))) return true;
+    const own = new Set(names.filter(Boolean).map(n => normalizeFilerName(n)));
+    return (sub.formerNames ?? []).some(f => f.name && own.has(normalizeFilerName(f.name)));
+  } catch {
+    return false;
+  }
+}
+
 export async function resolveCiks(
   supabase: SupabaseClient,
   opts: { maxNameCandidates?: number } = {},
@@ -775,6 +797,7 @@ export async function resolveCiks(
     if (!hit) continue;
     // Name matches are unique per SEC entry; never assign one CIK to two companies in a pass.
     if (hit.method !== 'ticker' && claimed.has(hit.cik)) continue;
+    if (hit.needsSicCheck && !(await filerIsHealthCare(hit.cik, [c.name, ...(c.name_variations ?? [])]))) continue;
     claimed.add(hit.cik);
     const { error } = await supabase.from('companies').update({ cik: hit.cik }).eq('id', c.id);
     if (error) errors.push(`cik write ${c.name}: ${error.message}`);

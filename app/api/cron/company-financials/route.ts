@@ -169,7 +169,7 @@ async function signalsV2(
   const t1 = Date.now();
   if (step === 'listings') {
     const only = (o.sources ?? '').split(',').map(x => x.trim().toUpperCase()).filter((x): x is ListingSourceKey => x in LISTING_SOURCES);
-    const r = await runListings(supabase, { dryRun: o.dryRun, only });
+    const r = await runListings(supabase, { dryRun: o.dryRun, only, timeBudgetMs: TIME_BUDGET_MS - (Date.now() - o.startedAt) - 20_000 });
     if (!o.dryRun && !only.length && Object.values(r.sources).some(x => x.entries > 0)) {
       await writeSyncCursor(supabase, LISTINGS_CURSOR, null, { lastRunAt: new Date().toISOString(), companies: r.companies, matches: r.matches });
     }

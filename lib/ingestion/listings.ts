@@ -6,8 +6,9 @@
  *   SZSE       szse.cn A-share list xlsx (full Chinese / English names, listing date, shares, website)
  *   JPX        jpx.co.jp "List of TSE-listed Issues" (English names, sector)
  *   KRX        OpenDART corpCode.xml (FSS; Korean + English names, stock code) when DART_API_KEY is
- *              set, each match confirmed listed by company.json (corp_cls Y/K/N); else the
- *              kind.krx.co.kr corporate list (its web firewall answers 403 to cloud IPs)
+ *              set, each match confirmed listed by company.json (corp_cls Y/K/N; a confirmation is
+ *              reused for 30 days). Without the key KRX is skipped: kind.krx.co.kr answers 403 to
+ *              cloud IPs and is not used (migration 210).
  *   TWSE/TPEx  openapi company profiles (Chinese names, listing date, shares, website)
  *   ASX        ASXListedCompanies.csv (names, GICS industry group)
  *   TSX/TSXV   tsx.com company directory JSON
@@ -63,7 +64,7 @@ export const LISTING_SOURCES = {
   SSE: 'https://query.sse.com.cn/sseQuery/commonQuery.do',
   SZSE: 'https://www.szse.cn/api/report/ShowReport?SHOWTYPE=xlsx&CATALOGID=1110&TABKEY=tab1',
   JPX: 'https://www.jpx.co.jp/english/markets/statistics-equities/misc/tvdivq0000001vg2-att/data_e.xlsx',
-  KRX: 'https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&searchType=13',
+  KRX: 'https://opendart.fss.or.kr/api/corpCode.xml',
   TWSE: 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L',
   TPEX: 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O',
   ASX: 'https://www.asx.com.au/asx/research/ASXListedCompanies.csv',
@@ -202,6 +203,9 @@ export function parseJpxRows(rows: string[][]): ListingEntry[] {
     }));
 }
 
+/** kind.krx.co.kr corporate list; parser kept for files saved by hand, the URL is not fetched (403 to cloud IPs). */
+export const KRX_KIND_URL = 'https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&searchType=13';
+
 /** KRX KIND list (EUC-KR HTML table): 회사명, 시장구분, 종목코드, 업종, 주요제품, 상장일, 결산월, 대표자명, 홈페이지, 지역. */
 export function parseKrxHtml(html: string): ListingEntry[] {
   const out: ListingEntry[] = [];
@@ -213,7 +217,7 @@ export function parseKrxHtml(html: string): ListingEntry[] {
     if (r === header || !/^[0-9A-Z]{6}$/.test(r[iCode] ?? '')) continue;
     out.push({
       exchange: 'KRX', market: blankToNull(r[iMkt]), ticker: r[iCode], nameEn: null, nameLocal: blankToNull(r[iName]),
-      listedAt: isoDate(r[iDate]), website: iWeb >= 0 ? blankToNull(r[iWeb]) : null, shares: null, cik: null, sourceUrl: LISTING_SOURCES.KRX,
+      listedAt: isoDate(r[iDate]), website: iWeb >= 0 ? blankToNull(r[iWeb]) : null, shares: null, cik: null, sourceUrl: KRX_KIND_URL,
     });
   }
   return out;
@@ -603,15 +607,38 @@ const DART_MIN_INTERVAL_MS = 400;
  * fill market and website. A filer that is not listed or does not answer is dropped. Returns
  * the kept matches; `checked` counts company.json calls.
  */
-export async function confirmDartListings(matches: ListingMatch[], key: string | undefined, max = 400): Promise<{ kept: ListingMatch[]; dropped: number; checked: number; errors: string[] }> {
-  const out = { kept: [] as ListingMatch[], dropped: 0, checked: 0, errors: [] as string[] };
+export interface DartConfirmOptions {
+  max?: number;
+  /** corp_code -> a company.json answer stored on a KRX listing seen in the last 30 days: no call needed. */
+  prior?: Map<string, { market: string; website: string | null; nameEn: string | null }>;
+  /** Epoch ms after which no new company.json call starts; the rest are deferred to the next run. */
+  deadline?: number;
+  now?: () => number;
+}
+
+export async function confirmDartListings(
+  matches: ListingMatch[],
+  key: string | undefined,
+  opts: DartConfirmOptions | number = {},
+): Promise<{ kept: ListingMatch[]; dropped: number; checked: number; reused: number; deferred: number; errors: string[] }> {
+  const o: DartConfirmOptions = typeof opts === 'number' ? { max: opts } : opts;
+  const max = o.max ?? 400;
+  const now = o.now ?? Date.now;
+  const out = { kept: [] as ListingMatch[], dropped: 0, checked: 0, reused: 0, deferred: 0, errors: [] as string[] };
   const byCorp = new Map<string, ReturnType<typeof parseDartCompanyJson>>();
   for (const m of matches) {
     const corp = m.entry.extra?.dart_corp_code;
     if (typeof corp !== 'string') { out.kept.push(m); continue; }
     if (!key) { out.dropped++; continue; }
+    if (!byCorp.has(corp) && o.prior?.has(corp)) {
+      // A listing confirmed in the last 30 days: the Nov 30 run spent ~290 s on 123 company.json calls.
+      const p = o.prior.get(corp)!;
+      byCorp.set(corp, { market: p.market, listedAt: null, website: p.website, nameEn: p.nameEn });
+      out.reused++;
+    }
     if (!byCorp.has(corp)) {
-      if (out.checked >= max) { out.dropped++; continue; }
+      if (o.deadline != null && now() >= o.deadline) { out.deferred++; continue; }
+      if (out.checked >= max) { out.deferred++; continue; }
       out.checked++;
       await new Promise(r => setTimeout(r, DART_MIN_INTERVAL_MS));
       try {
@@ -640,8 +667,8 @@ export async function fetchListingSource(key: ListingSourceKey): Promise<Listing
     case 'JPX': return parseJpxRows(readXlsxRows(new Uint8Array(await (await getOk(LISTING_SOURCES.JPX)).arrayBuffer())));
     case 'KRX': {
       const key = process.env.DART_API_KEY;
-      if (key) return fetchDartCorpCodes(key);
-      return parseKrxHtml(new TextDecoder('euc-kr').decode(await (await getOk(LISTING_SOURCES.KRX)).arrayBuffer()));
+      if (!key) throw new Error('KRX needs DART_API_KEY (kind.krx.co.kr refuses cloud IPs and is not used)');
+      return fetchDartCorpCodes(key);
     }
     case 'TWSE': return parseTwseJson(await (await getOk(LISTING_SOURCES.TWSE)).json());
     case 'TPEX': return parseTpexJson(await (await getOk(LISTING_SOURCES.TPEX)).json());
@@ -671,7 +698,7 @@ export const MIN_LIST_SIZE: Record<ListingSourceKey, number> = {
 // ═══════════════════════════════════════════════════════════════════════
 
 export interface ListingsRunResult {
-  sources: Record<string, { entries: number; matched: number; error?: string }>;
+  sources: Record<string, { entries: number; matched: number; error?: string; skipped?: string }>;
   subjects: number;
   matches: number;
   companies: number;
@@ -682,16 +709,38 @@ export interface ListingsRunResult {
   errors: string[];
   sample: Array<{ company: string; exchange: string; ticker: string; listed: string; method: string }>;
   /** DART company.json confirmations of KRX matches (calls made, matches dropped as not listed). */
-  dart?: { checked: number; dropped: number };
+  dart?: { checked: number; dropped: number; reused: number; deferred: number };
 }
 
-export async function runListings(supabase: SupabaseClient, opts: { dryRun?: boolean; only?: ListingSourceKey[]; now?: Date } = {}): Promise<ListingsRunResult> {
+/** company.json answers stored on KRX listings seen in the last `days` days, by DART corp_code. */
+export async function loadDartConfirmations(supabase: SupabaseClient, now: Date, days = 30): Promise<Map<string, { market: string; website: string | null; nameEn: string | null }>> {
+  const out = new Map<string, { market: string; website: string | null; nameEn: string | null }>();
+  const since = new Date(now.getTime() - days * 86_400_000).toISOString();
+  const { data, error } = await supabase.from('company_listings')
+    .select('market, metadata').eq('exchange', 'KRX').in('market', Object.values(DART_CORP_CLS)).gte('last_seen_at', since).limit(5000);
+  if (error) return out;
+  for (const r of (data ?? []) as Array<{ market: string; metadata: Record<string, unknown> | null }>) {
+    const corp = r.metadata?.dart_corp_code;
+    if (typeof corp !== 'string' || !r.market) continue;
+    const website = typeof r.metadata?.website === 'string' ? r.metadata.website : null;
+    const nameEn = typeof r.metadata?.name_en === 'string' ? r.metadata.name_en : null;
+    out.set(corp, { market: r.market, website, nameEn });
+  }
+  return out;
+}
+
+export async function runListings(supabase: SupabaseClient, opts: { dryRun?: boolean; only?: ListingSourceKey[]; now?: Date; timeBudgetMs?: number } = {}): Promise<ListingsRunResult> {
   const now = opts.now ?? new Date();
+  const startedAt = Date.now();
   const r: ListingsRunResult = { sources: {}, subjects: 0, matches: 0, companies: 0, byMethod: {}, ambiguousIssuers: 0, written: 0, deleted: 0, errors: [], sample: [] };
   const keys = (opts.only?.length ? opts.only : (Object.keys(LISTING_SOURCES) as ListingSourceKey[]));
   const entries: ListingEntry[] = [];
   const healthy = new Set<ListingExchange>();
   for (const key of keys) {
+    if (key === 'KRX' && !process.env.DART_API_KEY) {
+      r.sources[key] = { entries: 0, matched: 0, skipped: 'DART_API_KEY not set; kind.krx.co.kr refuses cloud IPs and is not used' };
+      continue;
+    }
     try {
       const list = await fetchListingSource(key);
       entries.push(...list);
@@ -709,9 +758,19 @@ export async function runListings(supabase: SupabaseClient, opts: { dryRun?: boo
   r.subjects = subjects.length;
   const matched = matchListings(subjects, entries);
   const ambiguousIssuers = matched.ambiguousIssuers;
-  const dart = await confirmDartListings(matched.matches, process.env.DART_API_KEY);
+  const dartKey = process.env.DART_API_KEY;
+  const needsDart = dartKey && matched.matches.some(m => typeof m.entry.extra?.dart_corp_code === 'string');
+  const dart = await confirmDartListings(matched.matches, dartKey, {
+    prior: needsDart ? await loadDartConfirmations(supabase, now) : undefined,
+    deadline: opts.timeBudgetMs != null ? startedAt + opts.timeBudgetMs : undefined,
+  });
   const matches = dart.kept;
-  if (dart.checked || dart.dropped) r.dart = { checked: dart.checked, dropped: dart.dropped };
+  if (dart.checked || dart.dropped || dart.reused || dart.deferred) r.dart = { checked: dart.checked, dropped: dart.dropped, reused: dart.reused, deferred: dart.deferred };
+  // Matches left unconfirmed for the next run must not cost the KRX rows they would have refreshed.
+  if (dart.deferred > 0) {
+    healthy.delete('KRX');
+    r.errors.push(`KRX: ${dart.deferred} DART confirmations deferred to the next run (time budget); stale rows kept`);
+  }
   r.errors.push(...dart.errors);
   r.matches = matches.length;
   r.ambiguousIssuers = ambiguousIssuers;
