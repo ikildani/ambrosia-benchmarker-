@@ -936,97 +936,15 @@ export async function runPressReleaseIngestion(
             for (const item of dealItems) {
         if (Date.now() - startTime > timeBudget) { funnel.count('time_budget', 'items_remaining'); break; }
         try {
-          // Check if we've already processed this article
-          const guid = item.guid || item.link;
-          const { data: existing } = await supabase
-            .from('deals')
-            .select('id')
-            .eq('source_url', item.link)
-            .limit(1)
-            .single();
-
-                    if (existing) { funnel.count('already_in_table'); continue; }
-          // Nov 23 2026: feeds repeat items for days; judge each link once (lib/ingestion/doc-memory.ts),
-          // and screen the title for free before fetching the article.
-          const memKey = item.link || guid;
-          if (memKey && await alreadyJudged(supabase, 'press', memKey)) { funnel.count('already_judged'); continue; }
-          const titleScreen = screenTitle(item.title);
-          if (!titleScreen.keep) { funnel.count('prefiltered', titleScreen.reason, item.title); continue; }
-          // Fetch full article content for better extraction
-          let content = item.description;
-          let articleFetched = false;
-          if (item.link) {
-            const fullContent = await fetchArticleContent(item.link);
-            articleFetched = fullContent.length > 0;
-            if (fullContent.length > content.length) {
-              content = fullContent;
-            }
-          }
-          if (!articleFetched) funnel.count('content_unavailable', source.family, item.link);
-          if (content.length < 100) { funnel.count('content_too_short', articleFetched ? 'article' : 'rss_only', item.title); continue; }
-          const bodyScreen = prefilterDocument({ text: `${item.title}\n${content}` });
-          if (!bodyScreen.keep) { funnel.count('prefiltered', bodyScreen.reason, item.title); continue; }
-
-          // Extract deal using Claude
-                    const deal = await extractDealFromArticle(item.title, content, source.name, anthropicApiKey);
-          if (memKey && !dryRun) await rememberVerdict(supabase, 'press', memKey, deal ? 'extracted' : 'not_a_deal');
-          // Confidence gate (Sep 2026). The old single threshold of 85 dropped
-          // real, article-backed deals at 60-84 on the floor (Orbis → Novo at
-          // 60, Chimagen → GSK at 72, Sironax → Novartis at 65 in one dry run)
-          // and inserted one row in two weeks. Three bands now:
-          //   >= INSERT_CONFIDENCE          insert as pending, verifier confirms
-          //   >= REVIEW_CONFIDENCE          insert as pending with a review note
-          //   below                         drop, counted
-          // Every row still carries the article URL as its citation, and the
-          // verification cron is the gate that promotes to verified.
-          const INSERT_CONFIDENCE = 75;
-          const REVIEW_CONFIDENCE = 60;
-          const gateFloor = articleFetched ? REVIEW_CONFIDENCE : INSERT_CONFIDENCE;
-          if (!deal) funnel.count('not_a_deal', articleFetched ? 'article' : 'rss_only', item.title);
-          else if (deal.confidence_score < gateFloor) funnel.count('confidence_gate', deal.confidence_score >= 60 ? '60-74' : 'below-60', `${deal.licensor} → ${deal.licensee} c=${deal.confidence_score} ${articleFetched ? 'article' : 'rss_only'}`);
-          else if (!deal.licensor || !deal.licensee) funnel.count('missing_parties', undefined, item.title);
-          if (deal && deal.confidence_score >= gateFloor && deal.licensor && deal.licensee) {
-            const needsReview = deal.confidence_score < INSERT_CONFIDENCE;
-            // Phase 4 (2026-04-14): shared fabrication validator.
-            const validation = validateExtractedDeal({
-              licensor: deal.licensor,
-              licensee: deal.licensee,
-              modality: deal.modality,
-              asset_name: deal.asset_name,
-              indication_specific: deal.indication_specific,
-              upfront_usd: deal.upfront_usd,
-              total_deal_value_usd: deal.total_deal_value_usd,
-              confidence_score: deal.confidence_score,
-              source_url: item.link,
-              source_filing_id: guid,
-            });
-            if (!validation.valid) {
-              console.warn(
-                `[press-releases] Rejected pre-insert [${validation.rejectCode}]: ` +
-                `${deal.licensor} → ${deal.licensee} — ${validation.rejectReason}`
-              );
-                            funnel.count('validator_rejected', validation.rejectCode, `${deal.licensor} → ${deal.licensee}: ${validation.rejectReason}`);
-              continue;
-            }
-            dealsExtracted++;
-
-            const insertResult = await persistExtractedPressDeal(supabase, { deal, content, link: item.link, guid, pubDate: item.pubDate, sourceName: source.name, needsReview, dryRun });
-            if (insertResult.outcome === 'inserted') {
-              dealsInserted++;
-              funnel.count(dryRun ? 'dry_run_would_insert' : 'inserted', undefined, `${deal.licensor} → ${deal.licensee} ${deal.total_deal_value_usd ?? ''}`);
-              console.log(`[press-releases] ${dryRun ? 'Would insert' : 'Extracted'}: ${deal.licensor} → ${deal.licensee} (${deal.modality}) from ${source.name}`);
-              if (!dryRun && insertResult.id && item.link) await linkPressReleaseToDeal(supabase, item.link, insertResult.id);
-            } else if (insertResult.outcome === 'duplicate') {
-              funnel.count('insert_duplicate');
-            } else {
-              funnel.count('insert_error', insertResult.outcome, insertResult.error);
-              errors.push(`Insert error: ${insertResult.error}`);
-              if (memKey) await forgetVerdict(supabase, 'press', memKey);
-            }
-          }
-
-          // Rate limiting
-          await sleep(1500);
+          const r = await processPressCandidate(supabase, anthropicApiKey, {
+            link: item.link, guid: item.guid || item.link, title: item.title, description: item.description,
+            pubDate: item.pubDate, sourceName: source.name, family: source.family,
+          }, { funnel, dryRun });
+          if (r.extracted) dealsExtracted++;
+          if (r.inserted) dealsInserted++;
+          if (r.error) errors.push(r.error);
+          // Rate limiting (only after a model call)
+          if (r.calledModel) await sleep(1500);
 
         } catch (error) {
           errors.push(`${source.name} item error: ${error}`);
@@ -1074,6 +992,238 @@ export async function runPressReleaseIngestion(
     errors,
     funnel: funnel.toJSON(),
   };
+}
+
+// === One candidate, end to end ===
+
+export interface PressCandidate {
+  link: string;
+  guid: string;
+  title: string;
+  description: string;
+  pubDate: string;
+  sourceName: string;
+  family: string;
+}
+
+/** What happened to one candidate. `note` is written to press_releases.processing_notes. */
+export interface PressCandidateResult {
+  note: string;
+  /** The outcome is final: the press_releases row is marked processed. False = retry on a later run. */
+  terminal: boolean;
+  calledModel: boolean;
+  extracted: boolean;
+  inserted: boolean;
+  error?: string;
+}
+
+/** Mark a press_releases row as judged. Never throws; additive only. */
+async function markPressProcessed(supabase: SupabaseClient, sourceUrl: string, note: string, dealId?: string): Promise<void> {
+  try {
+    await supabase
+      .from('press_releases')
+      .update({ processed: true, processing_notes: note.slice(0, 500), ...(dealId ? { deal_id: dealId } : {}) })
+      .eq('source_url', sourceUrl);
+  } catch { /* additive only */ }
+}
+
+/**
+ * Screen, fetch, extract, gate, validate and insert one press item. Shared by the live
+ * feed pass (runPressReleaseIngestion) and the stored-backlog pass (runPressBacklogExtraction)
+ * so both apply identical rules. Dec 2 2026: every final outcome is written back to
+ * press_releases (processed + processing_notes); before, only inserts were, so a rejected
+ * item and one nobody looked at were indistinguishable.
+ * Extraction errors (budget, network, parse) are thrown, never recorded as a verdict.
+ */
+export async function processPressCandidate(
+  supabase: SupabaseClient,
+  anthropicApiKey: string,
+  c: PressCandidate,
+  opts: { funnel: FunnelCounter; dryRun: boolean },
+): Promise<PressCandidateResult> {
+  const { funnel, dryRun } = opts;
+  const res = (note: string, extra: Partial<PressCandidateResult> = {}): PressCandidateResult =>
+    ({ note, terminal: true, calledModel: false, extracted: false, inserted: false, ...extra });
+  const finish = async (r: PressCandidateResult, dealId?: string): Promise<PressCandidateResult> => {
+    if (!dryRun && r.terminal && c.link) await markPressProcessed(supabase, c.link, r.note, dealId);
+    return r;
+  };
+
+  const { data: existing } = await supabase
+    .from('deals')
+    .select('id')
+    .eq('source_url', c.link)
+    .limit(1)
+    .maybeSingle();
+  if (existing) { funnel.count('already_in_table'); return finish(res('deal already on record'), existing.id); }
+  // Nov 23 2026: feeds repeat items for days; judge each link once (lib/ingestion/doc-memory.ts),
+  // and screen the title for free before fetching the article.
+  const memKey = c.link || c.guid;
+  if (memKey && await alreadyJudged(supabase, 'press', memKey)) { funnel.count('already_judged'); return finish(res('judged on an earlier run')); }
+  const titleScreen = screenTitle(c.title);
+  if (!titleScreen.keep) { funnel.count('prefiltered', titleScreen.reason, c.title); return finish(res(`title screen: ${titleScreen.reason}`)); }
+  // Fetch full article content for better extraction
+  let content = c.description || '';
+  let articleFetched = false;
+  if (c.link) {
+    const fullContent = await fetchArticleContent(c.link);
+    articleFetched = fullContent.length > 0;
+    if (fullContent.length > content.length) content = fullContent;
+  }
+  if (!articleFetched) funnel.count('content_unavailable', c.family, c.link);
+  if (content.length < 100) { funnel.count('content_too_short', articleFetched ? 'article' : 'rss_only', c.title); return finish(res('content under 100 characters')); }
+  const bodyScreen = prefilterDocument({ text: `${c.title}\n${content}` });
+  if (!bodyScreen.keep) { funnel.count('prefiltered', bodyScreen.reason, c.title); return finish(res(`body screen: ${bodyScreen.reason}`)); }
+
+  // Extract deal using Claude (throws on budget / network / parse: not a verdict)
+  const deal = await extractDealFromArticle(c.title, content, c.sourceName, anthropicApiKey);
+  if (memKey && !dryRun) await rememberVerdict(supabase, 'press', memKey, deal ? 'extracted' : 'not_a_deal');
+  // Confidence gate (Sep 2026). The old single threshold of 85 dropped
+  // real, article-backed deals at 60-84 on the floor (Orbis → Novo at
+  // 60, Chimagen → GSK at 72, Sironax → Novartis at 65 in one dry run)
+  // and inserted one row in two weeks. Three bands now:
+  //   >= INSERT_CONFIDENCE          insert as pending, verifier confirms
+  //   >= REVIEW_CONFIDENCE          insert as pending with a review note
+  //   below                         drop, counted
+  // Every row still carries the article URL as its citation, and the
+  // verification cron is the gate that promotes to verified.
+  const INSERT_CONFIDENCE = 75;
+  const REVIEW_CONFIDENCE = 60;
+  const gateFloor = articleFetched ? REVIEW_CONFIDENCE : INSERT_CONFIDENCE;
+  if (!deal) {
+    funnel.count('not_a_deal', articleFetched ? 'article' : 'rss_only', c.title);
+    return finish(res('model: not a deal', { calledModel: true }));
+  }
+  if (deal.confidence_score < gateFloor) {
+    funnel.count('confidence_gate', deal.confidence_score >= 60 ? '60-74' : 'below-60', `${deal.licensor} → ${deal.licensee} c=${deal.confidence_score} ${articleFetched ? 'article' : 'rss_only'}`);
+    return finish(res(`confidence ${deal.confidence_score} under ${gateFloor}`, { calledModel: true }));
+  }
+  if (!deal.licensor || !deal.licensee) {
+    funnel.count('missing_parties', undefined, c.title);
+    return finish(res('missing parties', { calledModel: true }));
+  }
+  const needsReview = deal.confidence_score < INSERT_CONFIDENCE;
+  // Phase 4 (2026-04-14): shared fabrication validator.
+  const validation = validateExtractedDeal({
+    licensor: deal.licensor,
+    licensee: deal.licensee,
+    modality: deal.modality,
+    asset_name: deal.asset_name,
+    indication_specific: deal.indication_specific,
+    upfront_usd: deal.upfront_usd,
+    total_deal_value_usd: deal.total_deal_value_usd,
+    confidence_score: deal.confidence_score,
+    source_url: c.link,
+    source_filing_id: c.guid,
+  });
+  if (!validation.valid) {
+    console.warn(
+      `[press-releases] Rejected pre-insert [${validation.rejectCode}]: ` +
+      `${deal.licensor} → ${deal.licensee} — ${validation.rejectReason}`
+    );
+    funnel.count('validator_rejected', validation.rejectCode, `${deal.licensor} → ${deal.licensee}: ${validation.rejectReason}`);
+    return finish(res(`validator: ${validation.rejectCode}`, { calledModel: true }));
+  }
+
+  const insertResult = await persistExtractedPressDeal(supabase, { deal, content, link: c.link, guid: c.guid, pubDate: c.pubDate, sourceName: c.sourceName, needsReview, dryRun });
+  if (insertResult.outcome === 'inserted') {
+    funnel.count(dryRun ? 'dry_run_would_insert' : 'inserted', undefined, `${deal.licensor} → ${deal.licensee} ${deal.total_deal_value_usd ?? ''}`);
+    console.log(`[press-releases] ${dryRun ? 'Would insert' : 'Extracted'}: ${deal.licensor} → ${deal.licensee} (${deal.modality}) from ${c.sourceName}`);
+    if (!dryRun && insertResult.id && c.link) await linkPressReleaseToDeal(supabase, c.link, insertResult.id);
+    return res('inserted', { calledModel: true, extracted: true, inserted: true });
+  }
+  if (insertResult.outcome === 'duplicate') {
+    funnel.count('insert_duplicate');
+    return finish(res('duplicate of an existing deal', { calledModel: true, extracted: true }));
+  }
+  funnel.count('insert_error', insertResult.outcome, insertResult.error);
+  if (memKey) await forgetVerdict(supabase, 'press', memKey);
+  return res('insert error', { terminal: false, calledModel: true, extracted: true, error: `Insert error: ${insertResult.error}` });
+}
+
+// === Stored backlog: flagged press releases the live pass never reached ===
+
+export interface PressBacklogResult {
+  candidates: number;
+  judged: number;
+  extracted: number;
+  inserted: number;
+  errors: string[];
+  stopped: 'done' | 'time_budget' | 'max_items' | 'extraction_errors';
+  funnel: ReturnType<FunnelCounter['toJSON']>;
+}
+
+/**
+ * Dec 2 2026. The live pass extracts only what each feed shows at the moment it runs (once a
+ * day), but the 2-hourly persist run stores ~100 items a day from feeds that hold a few hours
+ * of news. Measured Dec 2: of 175 deal-flagged press_releases in 14 days, 141 never reached the
+ * extractor (Isomorphic Labs / MSD among them). This pass works through stored rows that are
+ * flagged (licensing / M&A), unprocessed and recent, newest first, with the same rules as the
+ * live pass. Free screens (deal on record, judged before, title) cost nothing; each model call
+ * is ~$0.01 on the press-releases new-deal slice. Stops after 3 extraction errors in a row
+ * (budget exhausted, API down): those rows stay unprocessed for the next run.
+ */
+export async function runPressBacklogExtraction(
+  supabase: SupabaseClient,
+  anthropicApiKey: string,
+  opts: { maxModelCalls?: number; days?: number; timeBudgetMs?: number; dryRun?: boolean } = {},
+): Promise<PressBacklogResult> {
+  const maxModelCalls = opts.maxModelCalls ?? 15;
+  const days = opts.days ?? 14;
+  const timeBudget = opts.timeBudgetMs ?? 120_000;
+  const dryRun = !!opts.dryRun;
+  const startTime = Date.now();
+  const funnel = new FunnelCounter();
+  const errors: string[] = [];
+  const out: PressBacklogResult = { candidates: 0, judged: 0, extracted: 0, inserted: 0, errors, stopped: 'done', funnel: funnel.toJSON() };
+
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const { data: rows, error } = await supabase
+    .from('press_releases')
+    .select('source_url, source_id, headline, body_text, published_at, feed, source')
+    .eq('is_deal_announcement', true)
+    .eq('processed', false)
+    .gte('published_at', since)
+    .like('source_url', 'http%')
+    .order('published_at', { ascending: false })
+    .limit(Math.max(50, maxModelCalls * 6));
+  if (error) {
+    errors.push(`press backlog read failed: ${error.message}`);
+    return out;
+  }
+  out.candidates = rows?.length ?? 0;
+
+  let modelCalls = 0;
+  let errorRun = 0;
+  for (const row of rows ?? []) {
+    if (Date.now() - startTime > timeBudget) { out.stopped = 'time_budget'; break; }
+    if (modelCalls >= maxModelCalls) { out.stopped = 'max_items'; break; }
+    try {
+      const r = await processPressCandidate(supabase, anthropicApiKey, {
+        link: row.source_url,
+        guid: row.source_id || row.source_url,
+        title: row.headline || '',
+        description: row.body_text || '',
+        pubDate: row.published_at,
+        sourceName: row.feed || row.source,
+        family: row.source,
+      }, { funnel, dryRun });
+      errorRun = 0;
+      if (r.terminal) out.judged++;
+      if (r.extracted) out.extracted++;
+      if (r.inserted) out.inserted++;
+      if (r.error) errors.push(r.error);
+      if (r.calledModel) { modelCalls++; await sleep(1500); }
+    } catch (e) {
+      funnel.count('extraction_error', undefined, row.headline || row.source_url);
+      errors.push(`press backlog item error: ${String(e).slice(0, 200)}`);
+      if (++errorRun >= 3) { out.stopped = 'extraction_errors'; break; }
+    }
+  }
+  await flushDocMemories(supabase, { dryRun });
+  out.funnel = funnel.toJSON();
+  console.log(`[press-backlog] ${out.candidates} candidates, ${out.judged} judged, ${modelCalls} model calls, ${out.inserted} inserted (${out.stopped}); funnel: ${funnel.summary()}`);
+  return out;
 }
 
 // === Backfill (persistence only; no Claude extraction) ===

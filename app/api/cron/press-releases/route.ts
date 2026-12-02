@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { timingSafeEqual } from 'crypto';
-import { runPressReleaseIngestion } from '@/lib/ingestion/press-releases';
+import { runPressReleaseIngestion, runPressBacklogExtraction } from '@/lib/ingestion/press-releases';
 import { logCronRun, reclassifyOtherDeals } from '@/lib/cron-utils';
 import { notifyHighValueDeal } from '@/lib/slack/notify';
 import { runCronIntelligence } from '@/lib/cron-intelligence';
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
     }
 
     // ?persist_only=true stores every feed item in press_releases without the
-    // Opus deal-extraction pass (cheap, safe to run every 2 hours);
+    // live-feed extraction pass (the stored-backlog pass below still runs, capped);
     // ?backfill=true&months=24 pages the feeds that support paging.
     const searchParams = request.nextUrl.searchParams;
     const result = await runPressReleaseIngestion(supabase, anthropicApiKey, {
@@ -54,6 +54,36 @@ export async function GET(request: NextRequest) {
       backfill: searchParams.get('backfill') === 'true',
       months: Number(searchParams.get('months')) || 24,
     });
+
+    // Dec 2 2026: then work through stored, deal-flagged press releases the live pass never
+    // reached (feeds scroll past them between daily extraction runs). Skipped in backfill mode.
+    // Uses the time left in the 300 s function, capped at 120 s and 15 model calls (~$0.15).
+    let backlog: Awaited<ReturnType<typeof runPressBacklogExtraction>> | null = null;
+    if (searchParams.get('backfill') !== 'true') {
+      const remaining = 270_000 - (Date.now() - startTime);
+      if (remaining > 20_000) {
+        backlog = await runPressBacklogExtraction(supabase, anthropicApiKey, {
+          maxModelCalls: 15,
+          days: 14,
+          timeBudgetMs: Math.min(120_000, remaining - 15_000),
+        });
+        result.deals_extracted += backlog.extracted;
+        result.deals_inserted += backlog.inserted;
+        result.errors.push(...backlog.errors);
+        await supabase.from('data_ingestion_log').insert({
+          source: 'press_releases_backlog',
+          run_type: 'scheduled',
+          parameters: { stopped: backlog.stopped, funnel: backlog.funnel },
+          records_fetched: backlog.candidates,
+          records_processed: backlog.judged,
+          records_inserted: backlog.inserted,
+          records_failed: backlog.errors.length,
+          errors: backlog.errors.slice(0, 50),
+          status: backlog.errors.length > 0 ? 'partial' : 'completed',
+          completed_at: new Date().toISOString(),
+        });
+      }
+    }
 
     const durationMs = Date.now() - startTime;
 
@@ -125,6 +155,7 @@ export async function GET(request: NextRequest) {
       potential_deals: result.potential_deals,
       deals_extracted: result.deals_extracted,
       deals_inserted: result.deals_inserted,
+      backlog: backlog && { candidates: backlog.candidates, judged: backlog.judged, inserted: backlog.inserted, stopped: backlog.stopped },
       errors: result.errors.length,
       error_details: result.errors.slice(0, 10),
       health: healthReport.status,

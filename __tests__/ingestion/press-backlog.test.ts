@@ -1,0 +1,82 @@
+/**
+ * Stored-backlog press extraction (Dec 2 2026): free-screen outcomes are written back to
+ * press_releases, and the backlog pass reads flagged, unprocessed, recent rows.
+ * No model calls: every candidate here is settled before extraction.
+ */
+import { processPressCandidate, runPressBacklogExtraction } from '@/lib/ingestion/press-releases';
+import { FunnelCounter } from '@/lib/ingestion/funnel';
+
+type Call = { table: string; op: string; args: unknown[] };
+
+/** Minimal chainable Supabase fake. `results[table]` is what a terminal read returns. */
+function fakeSupabase(results: Record<string, { data: unknown; error?: unknown }>) {
+  const calls: Call[] = [];
+  const from = (table: string) => {
+    const chain: Record<string, unknown> = {};
+    const record = (op: string) => (...args: unknown[]) => { calls.push({ table, op, args }); return chain; };
+    for (const op of ['select', 'eq', 'gte', 'like', 'order', 'limit', 'update', 'upsert', 'insert']) chain[op] = record(op);
+    const settle = () => Promise.resolve(results[table] ?? { data: null, error: null });
+    chain.maybeSingle = () => settle();
+    chain.single = () => settle();
+    chain.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => settle().then(res, rej);
+    return chain;
+  };
+  return { client: { from } as never, calls };
+}
+
+const base = {
+  link: 'https://example.com/pr/1',
+  guid: 'g1',
+  title: 'Acme and Beta enter exclusive license agreement for ABC-101',
+  description: 'x'.repeat(200),
+  pubDate: '2026-12-01T10:00:00Z',
+  sourceName: 'PR_Newswire_Pharma',
+  family: 'pr_newswire',
+};
+
+describe('processPressCandidate free outcomes', () => {
+  it('a deal already on record links and marks the press row processed', async () => {
+    const { client, calls } = fakeSupabase({ deals: { data: { id: 'deal-1' } } });
+    const r = await processPressCandidate(client, 'k', base, { funnel: new FunnelCounter(), dryRun: false });
+    expect(r).toMatchObject({ terminal: true, calledModel: false, note: 'deal already on record' });
+    const upd = calls.find(c => c.table === 'press_releases' && c.op === 'update');
+    expect(upd?.args[0]).toMatchObject({ processed: true, processing_notes: 'deal already on record', deal_id: 'deal-1' });
+  });
+
+  it('a screened title is recorded with its reason, without a model call', async () => {
+    const { client, calls } = fakeSupabase({ deals: { data: null }, radar_sync_cursors: { data: null } });
+    const r = await processPressCandidate(client, 'k', { ...base, title: 'Acme announces receipt of milestone payment from Beta' },
+      { funnel: new FunnelCounter(), dryRun: false });
+    expect(r.calledModel).toBe(false);
+    expect(r.note).toMatch(/^title screen: title_payment_receipt/);
+    expect(calls.some(c => c.table === 'press_releases' && c.op === 'update')).toBe(true);
+  });
+
+  it('dry run never writes back', async () => {
+    const { client, calls } = fakeSupabase({ deals: { data: { id: 'deal-1' } } });
+    await processPressCandidate(client, 'k', base, { funnel: new FunnelCounter(), dryRun: true });
+    expect(calls.some(c => c.op === 'update')).toBe(false);
+  });
+});
+
+describe('runPressBacklogExtraction', () => {
+  it('reads flagged, unprocessed, recent http rows and judges each', async () => {
+    const rows = [
+      { source_url: 'https://example.com/a', source_id: null, headline: base.title, body_text: base.description, published_at: base.pubDate, feed: 'X', source: 'x' },
+      { source_url: 'https://example.com/b', source_id: 'b', headline: base.title, body_text: base.description, published_at: base.pubDate, feed: 'X', source: 'x' },
+    ];
+    const { client, calls } = fakeSupabase({ press_releases: { data: rows }, deals: { data: { id: 'd' } } });
+    const out = await runPressBacklogExtraction(client, 'k', { dryRun: true });
+    expect(out).toMatchObject({ candidates: 2, judged: 2, inserted: 0, stopped: 'done' });
+    const eqs = calls.filter(c => c.table === 'press_releases' && c.op === 'eq').map(c => c.args);
+    expect(eqs).toEqual(expect.arrayContaining([['is_deal_announcement', true], ['processed', false]]));
+    expect(calls.some(c => c.table === 'press_releases' && c.op === 'like' && c.args[1] === 'http%')).toBe(true);
+  });
+
+  it('a read failure returns cleanly with the error', async () => {
+    const { client } = fakeSupabase({ press_releases: { data: null, error: { message: 'boom' } } });
+    const out = await runPressBacklogExtraction(client, 'k', { dryRun: true });
+    expect(out.candidates).toBe(0);
+    expect(out.errors[0]).toMatch(/boom/);
+  });
+});
