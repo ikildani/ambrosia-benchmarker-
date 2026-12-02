@@ -1,0 +1,53 @@
+Fixture 2026-12-02T00:42:46.808Z: 514 deals, 249 priced, 116 calibration rows
+
+All
+  all                  n=249  median calc/actual x1.10  within 2x  34%  MdAE(log) 1.00
+
+By territory
+  australia            n=  1  median calc/actual x43.56  within 2x   0%  MdAE(log) 3.77
+  china                n= 18  median calc/actual x2.00  within 2x  50%  MdAE(log) 0.69
+  europe               n=  3  median calc/actual x1.11  within 2x 100%  MdAE(log) 0.55
+  ex_us                n= 13  median calc/actual x1.22  within 2x  85%  MdAE(log) 0.36
+  global               n=190  median calc/actual x0.89  within 2x  29%  MdAE(log) 1.09
+  japan                n= 10  median calc/actual x4.70  within 2x  20%  MdAE(log) 1.55
+  latam                n=  1  median calc/actual x18.33  within 2x   0%  MdAE(log) 2.91
+  mena                 n=  1  median calc/actual x64.00  within 2x   0%  MdAE(log) 4.16
+  south_korea          n=  2  median calc/actual x11.80  within 2x   0%  MdAE(log) 2.36
+  us_eu                n=  2  median calc/actual x2.11  within 2x  50%  MdAE(log) 0.69
+  us_only              n=  8  median calc/actual x3.00  within 2x  38%  MdAE(log) 1.09
+
+By phase
+  discovery            n= 38  median calc/actual x0.39  within 2x  29%  MdAE(log) 1.01
+  phase1               n= 47  median calc/actual x1.33  within 2x  38%  MdAE(log) 0.96
+  phase2               n= 32  median calc/actual x1.11  within 2x  41%  MdAE(log) 0.84
+  phase3               n= 52  median calc/actual x2.00  within 2x  35%  MdAE(log) 0.97
+  preclinical          n= 80  median calc/actual x1.16  within 2x  31%  MdAE(log) 1.19
+
+By TA
+  cardiovascular       n= 15  median calc/actual x0.55  within 2x  33%  MdAE(log) 0.85
+  dermatology          n=  4  median calc/actual x2.80  within 2x  25%  MdAE(log) 1.28
+  gastroenterology     n=  6  median calc/actual x1.74  within 2x  33%  MdAE(log) 1.37
+  hematology           n=  7  median calc/actual x2.38  within 2x  29%  MdAE(log) 0.87
+  immunology           n= 37  median calc/actual x2.26  within 2x   8%  MdAE(log) 1.44
+  infectiousDisease    n= 12  median calc/actual x0.98  within 2x  50%  MdAE(log) 0.70
+  metabolic            n= 17  median calc/actual x0.39  within 2x  18%  MdAE(log) 1.05
+  neurology            n= 36  median calc/actual x0.91  within 2x  36%  MdAE(log) 0.98
+  oncology             n= 78  median calc/actual x1.06  within 2x  47%  MdAE(log) 0.78
+  ophthalmology        n= 13  median calc/actual x4.32  within 2x  23%  MdAE(log) 1.82
+  rareDisease          n= 22  median calc/actual x1.20  within 2x  45%  MdAE(log) 0.91
+  womensHealth         n=  2  median calc/actual x2.49  within 2x   0%  MdAE(log) 0.91
+
+By modality
+  adc                  n= 18  median calc/actual x1.20  within 2x  78%  MdAE(log) 0.28
+  bispecific           n= 28  median calc/actual x0.86  within 2x  36%  MdAE(log) 1.13
+  cellTherapy          n= 14  median calc/actual x0.82  within 2x  29%  MdAE(log) 1.35
+  geneTherapy          n= 11  median calc/actual x0.78  within 2x  36%  MdAE(log) 1.37
+  mab                  n= 32  median calc/actual x2.33  within 2x  22%  MdAE(log) 1.23
+  mrna                 n=  2  median calc/actual x0.70  within 2x  50%  MdAE(log) 0.90
+  oligonucleotide      n= 20  median calc/actual x0.58  within 2x  35%  MdAE(log) 0.84
+  peptide              n= 10  median calc/actual x1.85  within 2x  30%  MdAE(log) 1.94
+  radiopharmaceutical  n=  5  median calc/actual x1.07  within 2x  40%  MdAE(log) 0.93
+  smallMolecule        n=105  median calc/actual x1.10  within 2x  30%  MdAE(log) 1.07
+  therapeuticVaccine   n=  4  median calc/actual x0.80  within 2x  25%  MdAE(log) 0.87
+
+Accuracy gate vs data/backtest/terms-backtest-baseline.json: within 2x 34.5% -> 34.1%, MdAE(log) 1.009 -> 1.003

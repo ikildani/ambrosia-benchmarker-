@@ -1,5 +1,5 @@
 {
- "snapshotAt": "2026-11-23T23:16:18.263Z",
+ "snapshotAt": "2026-12-02T00:42:46.808Z",
  "source": "deals_verified (primary-sourced, disclosed upfront, license/collaboration/option) + active benchmark_calibrations",
  "window": {
   "from": "2023-01-01",
@@ -135,19 +135,6 @@
    ],
    "upfront_usd": 2000000,
    "announced_date": "2024-01-16"
-  },
-  {
-   "id": "0349c727-0a83-47f8-bffc-eccd72bd0efe",
-   "licensor_name": "Sironax",
-   "licensee_name": "Novartis",
-   "therapeutic_area": "neurology",
-   "modality": "other",
-   "phase_at_signing": "preclinical",
-   "deal_type": "option",
-   "territory": "global",
-   "territories_included": [],
-   "upfront_usd": 125000000,
-   "announced_date": "2026-09-16"
   },
   {
    "id": "047751bf-53a1-4d2d-a658-700ce2992f57",
@@ -364,6 +351,21 @@
    "territories_included": [],
    "upfront_usd": 250000000,
    "announced_date": "2025-01-11"
+  },
+  {
+   "id": "0e00eb60-0ab9-45ed-9295-0ba658a0eadb",
+   "licensor_name": "Suzhou Zelgen Biopharmaceuticals Co., Ltd.",
+   "licensee_name": "AbbVie Inc.",
+   "therapeutic_area": "oncology",
+   "modality": "bispecific",
+   "phase_at_signing": "phase_2",
+   "deal_type": "option",
+   "territory": "ex_us",
+   "territories_included": [
+    "ex-Greater China (global excluding Mainland China, Hong Kong, Macau)"
+   ],
+   "upfront_usd": 100000000,
+   "announced_date": "2026-01-01"
   },
   {
    "id": "0eb1ba8e-b96d-457b-ba72-c75135671227",
@@ -964,34 +966,6 @@
    "announced_date": "2026-01-12"
   },
   {
-   "id": "1f7918e2-391a-4710-9ad0-d3bf9ce4caf0",
-   "licensor_name": "IDEAYA Biosciences",
-   "licensee_name": "Servier",
-   "therapeutic_area": "oncology",
-   "modality": "smallMolecule",
-   "phase_at_signing": "phase_3",
-   "deal_type": "license",
-   "territory": "ex_us",
-   "territories_included": [],
-   "upfront_usd": 210000000,
-   "announced_date": "2025-09-02"
-  },
-  {
-   "id": "1fbb5439-5881-4b10-b0b3-3d4ed319c3e2",
-   "licensor_name": "Fulcrum Therapeutics, Inc.",
-   "licensee_name": "Genzyme Corporation (Sanofi)",
-   "therapeutic_area": "rareDisease",
-   "modality": "small_molecule",
-   "phase_at_signing": "phase_3",
-   "deal_type": "collaboration",
-   "territory": "ex_us",
-   "territories_included": [
-    "ex_us"
-   ],
-   "upfront_usd": 80000000,
-   "announced_date": "2024-05-01"
-  },
-  {
    "id": "1fbc833e-2379-40e8-ad9d-e79c351bb555",
    "licensor_name": "SciNeuro Pharmaceuticals",
    "licensee_name": "Novartis",
@@ -1145,6 +1119,21 @@
    "territories_included": [],
    "upfront_usd": 5600000,
    "announced_date": "2025-12-11"
+  },
+  {
+   "id": "23371f89-7ad9-4416-a81f-d179f29e48e6",
+   "licensor_name": "Parabilis Medicines",
+   "licensee_name": "Regeneron Pharmaceuticals, Inc.",
+   "therapeutic_area": "other",
+   "modality": "adc",
+   "phase_at_signing": "discovery",
+   "deal_type": "collaboration",
+   "territory": "global",
+   "territories_included": [
+    "worldwide"
+   ],
+   "upfront_usd": 50000000,
+   "announced_date": "2026-05-18"
   },
   {
    "id": "2365770c-98fa-44bc-a17a-5b6a98f1a975",
@@ -1360,19 +1349,6 @@
    "announced_date": "2026-04-09"
   },
   {
-   "id": "2bd90722-6664-4a7e-b819-2670d68e485a",
-   "licensor_name": "Transgene SA",
-   "licensee_name": "NEC Bio B.V. / NEC Corporation",
-   "therapeutic_area": "oncology",
-   "modality": "vaccine",
-   "phase_at_signing": "phase_1",
-   "deal_type": "collaboration",
-   "territory": "global",
-   "territories_included": [],
-   "upfront_usd": 5500000,
-   "announced_date": "2026-04-03"
-  },
-  {
    "id": "2c62ae86-8cbd-4586-a2e6-eef3370686aa",
    "licensor_name": "Jiangsu Hengrui Pharmaceuticals (恒瑞医药)",
    "licensee_name": "Treeline Biosciences, Inc.",
@@ -1482,21 +1458,6 @@
    "territories_included": [],
    "upfront_usd": 75890000,
    "announced_date": "2026-08-25"
-  },
-  {
-   "id": "3102ff6f-4458-4b68-b50a-7fdfe184456b",
-   "licensor_name": "三生国健药业（上海）股份有限公司",
-   "licensee_name": "沈阳三生制药有限责任公司",
-   "therapeutic_area": "oncology",
-   "modality": "antibody",
-   "phase_at_signing": "preclinical",
-   "deal_type": "license",
-   "territory": "china",
-   "territories_included": [
-    "Mainland China"
-   ],
-   "upfront_usd": 14150000,
-   "announced_date": "2025-02-19"
   },
   {
    "id": "311770b6-da65-40ed-be8a-e54bcc4a6be6",
@@ -1760,6 +1721,21 @@
    "announced_date": "2025-03-01"
   },
   {
+   "id": "3c5c80d4-6828-4bc0-b06a-1a3db30aa12c",
+   "licensor_name": "Cue Biopharma, Inc.",
+   "licensee_name": "Ono Pharmaceutical Co., Ltd.",
+   "therapeutic_area": "immunology",
+   "modality": "bispecific",
+   "phase_at_signing": "preclinical",
+   "deal_type": "option",
+   "territory": "global",
+   "territories_included": [
+    "worldwide"
+   ],
+   "upfront_usd": 3000000,
+   "announced_date": "2023-02-22"
+  },
+  {
    "id": "3cf2142b-90b7-4952-804c-84f51b286bf6",
    "licensor_name": "iNtRON Biotechnology, Inc.",
    "licensee_name": "Basilea Pharmaceutica Ltd",
@@ -1987,6 +1963,21 @@
    "territories_included": [],
    "upfront_usd": 200000000,
    "announced_date": "2025-03-24"
+  },
+  {
+   "id": "455c01be-6502-45d2-adbb-253c89995e62",
+   "licensor_name": "Genevant Sciences",
+   "licensee_name": "Moderna",
+   "therapeutic_area": "infectiousDisease",
+   "modality": "mrna",
+   "phase_at_signing": "approved",
+   "deal_type": "license",
+   "territory": "global",
+   "territories_included": [
+    "global"
+   ],
+   "upfront_usd": 950000000,
+   "announced_date": "2026-03-03"
   },
   {
    "id": "470296da-b575-4064-a8e4-5d7af889dae7",
@@ -2313,19 +2304,6 @@
    ],
    "upfront_usd": 175000000,
    "announced_date": "2023-01-09"
-  },
-  {
-   "id": "51b00805-d4a3-469a-9957-faa3a502600f",
-   "licensor_name": "Parabilis Medicines",
-   "licensee_name": "Regeneron Pharmaceuticals",
-   "therapeutic_area": "other",
-   "modality": "adc",
-   "phase_at_signing": "discovery",
-   "deal_type": "collaboration",
-   "territory": null,
-   "territories_included": [],
-   "upfront_usd": 50000000,
-   "announced_date": "2026-08-13"
   },
   {
    "id": "5233c4cf-f47c-4470-a0c2-20c90b7d2205",
@@ -3337,19 +3315,6 @@
    "announced_date": "2023-05-01"
   },
   {
-   "id": "75fb37be-9576-440c-9aa2-bf43a8de4b6e",
-   "licensor_name": "Transition Bio",
-   "licensee_name": "Voyager",
-   "therapeutic_area": "neurology",
-   "modality": "smallMolecule",
-   "phase_at_signing": "discovery",
-   "deal_type": "option",
-   "territory": "global",
-   "territories_included": [],
-   "upfront_usd": 5000000,
-   "announced_date": "2025-11-10"
-  },
-  {
    "id": "761c0e07-7286-46ff-aee4-b9267f6c9fc5",
    "licensor_name": "Antares Therapeutics",
    "licensee_name": "Novartis",
@@ -3651,6 +3616,19 @@
    "announced_date": "2025-06-15"
   },
   {
+   "id": "817f42d4-7333-41ab-9cf6-b2192144864c",
+   "licensor_name": "Eterna Therapeutics",
+   "licensee_name": "Lineage Cell Therapeutics",
+   "therapeutic_area": "neurology",
+   "modality": "cell_therapy",
+   "phase_at_signing": "discovery",
+   "deal_type": "option",
+   "territory": null,
+   "territories_included": [],
+   "upfront_usd": 250000,
+   "announced_date": "2023-02-21"
+  },
+  {
    "id": "824a4bf8-255c-475b-b9d9-897dbbe4b114",
    "licensor_name": "Hanmi Pharm",
    "licensee_name": "Genentech",
@@ -3662,19 +3640,6 @@
    "territories_included": [],
    "upfront_usd": 190000000,
    "announced_date": "2026-08-24"
-  },
-  {
-   "id": "82b998c9-8396-4754-b06f-af79c5dd34d3",
-   "licensor_name": "HHS/BARDA",
-   "licensee_name": "Moderna",
-   "therapeutic_area": "infectiousDisease",
-   "modality": "mrna",
-   "phase_at_signing": "phase_2",
-   "deal_type": "collaboration",
-   "territory": "us_only",
-   "territories_included": [],
-   "upfront_usd": 590000000,
-   "announced_date": "2025-01-15"
   },
   {
    "id": "82d875c0-cf11-48b0-aee4-22588f040fa0",
@@ -3881,6 +3846,21 @@
    ],
    "upfront_usd": 185000000,
    "announced_date": "2023-12-20"
+  },
+  {
+   "id": "8954efcb-a024-4085-bce2-ccc200b63d8f",
+   "licensor_name": "Covant Therapeutics",
+   "licensee_name": "Boehringer Ingelheim",
+   "therapeutic_area": "oncology",
+   "modality": "small_molecule",
+   "phase_at_signing": "discovery",
+   "deal_type": "collaboration",
+   "territory": "global",
+   "territories_included": [
+    "global"
+   ],
+   "upfront_usd": 10000000,
+   "announced_date": "2023-03-28"
   },
   {
    "id": "89f08230-b320-47df-bea2-67503ff9873c",
@@ -4248,24 +4228,6 @@
    "territories_included": [],
    "upfront_usd": 85000000,
    "announced_date": "2023-10-20"
-  },
-  {
-   "id": "9373c70f-ab4d-469d-83c9-b9189e421420",
-   "licensor_name": "Milestone Pharmaceuticals",
-   "licensee_name": "Everest Medicines",
-   "therapeutic_area": "cardiovascular",
-   "modality": "small_molecule",
-   "phase_at_signing": "approved",
-   "deal_type": "license",
-   "territory": "china",
-   "territories_included": [
-    "Mainland China",
-    "Hong Kong",
-    "Macau",
-    "Taiwan"
-   ],
-   "upfront_usd": 30000000,
-   "announced_date": "2026-09-03"
   },
   {
    "id": "93a9894a-f393-4b6e-a415-c9971f084492",
@@ -4952,6 +4914,23 @@
    "announced_date": "2026-01-06"
   },
   {
+   "id": "a8e2dafa-5de8-440a-87c2-ea96a2d0f158",
+   "licensor_name": "AstraZeneca",
+   "licensee_name": "Sanofi",
+   "therapeutic_area": "infectiousDisease",
+   "modality": "antibody",
+   "phase_at_signing": "approved",
+   "deal_type": "collaboration",
+   "territory": "global",
+   "territories_included": [
+    "US",
+    "EU",
+    "global"
+   ],
+   "upfront_usd": 120000000,
+   "announced_date": "2023-04-24"
+  },
+  {
    "id": "a8e72643-adcc-4ede-b271-7cc0d527d4ac",
    "licensor_name": "Sumitomo Pharma America Inc.",
    "licensee_name": "Knight Therapeutics Inc.",
@@ -5008,21 +4987,6 @@
    "territories_included": [],
    "upfront_usd": 280000000,
    "announced_date": "2025-03-11"
-  },
-  {
-   "id": "aacd1db6-82ce-4656-8204-eaced17a8d2d",
-   "licensor_name": "Gilead Sciences",
-   "licensee_name": "Galapagos NV",
-   "therapeutic_area": "immunology",
-   "modality": "bispecific",
-   "phase_at_signing": "phase_1",
-   "deal_type": "collaboration",
-   "territory": "other",
-   "territories_included": [
-    "global excluding Greater China"
-   ],
-   "upfront_usd": 837500000,
-   "announced_date": "2026-03-24"
   },
   {
    "id": "ab3e511d-3c28-4d78-a38e-ce0c0b2e8e5f",
@@ -5616,21 +5580,6 @@
    "announced_date": "2024-08-30"
   },
   {
-   "id": "c2fb0641-0cf4-40ed-b07f-328016c6e445",
-   "licensor_name": "Lakefront Biotherapeutics",
-   "licensee_name": "Gilead Sciences",
-   "therapeutic_area": "immunology",
-   "modality": "bispecific",
-   "phase_at_signing": "phase_1",
-   "deal_type": "collaboration",
-   "territory": "global",
-   "territories_included": [
-    "worldwide excluding Keymed territories (Greater China)"
-   ],
-   "upfront_usd": 1675000000,
-   "announced_date": "2026-06-04"
-  },
-  {
    "id": "c3964a27-1ada-466f-9e33-57e17f9c8506",
    "licensor_name": "Titan Medical Inc.",
    "licensee_name": "Medtronic",
@@ -5642,19 +5591,6 @@
    "territories_included": [],
    "upfront_usd": 8000000,
    "announced_date": "2023-06-05"
-  },
-  {
-   "id": "c42ca148-07cc-4b3c-95d9-d125829498ce",
-   "licensor_name": "Henlius",
-   "licensee_name": "Sandoz",
-   "therapeutic_area": "other",
-   "modality": "other",
-   "phase_at_signing": "unknown",
-   "deal_type": "option",
-   "territory": "global",
-   "territories_included": [],
-   "upfront_usd": 77000000,
-   "announced_date": "2026-08-17"
   },
   {
    "id": "c48165c7-9f99-4dad-81de-ab46c200b428",
@@ -5960,6 +5896,21 @@
    "announced_date": "2024-06-14"
   },
   {
+   "id": "d5438ef8-0a51-4e5a-b928-9ac6cb72518b",
+   "licensor_name": "Hangzhou Highlightll Pharmaceutical Co. Ltd.",
+   "licensee_name": "Biohaven Ltd.",
+   "therapeutic_area": "neurology",
+   "modality": "small_molecule",
+   "phase_at_signing": "preclinical",
+   "deal_type": "license",
+   "territory": "other",
+   "territories_included": [
+    "global excluding China region"
+   ],
+   "upfront_usd": 20000000,
+   "announced_date": "2023-03-22"
+  },
+  {
    "id": "d5dd921d-35ed-4e94-a61e-84c71b2f0bde",
    "licensor_name": "MaaT Pharma",
    "licensee_name": "Clinigen",
@@ -6012,6 +5963,21 @@
    ],
    "upfront_usd": 15000000,
    "announced_date": "2023-08-01"
+  },
+  {
+   "id": "d68f82bc-bb55-4afd-af3d-2fc8ffad5b04",
+   "licensor_name": "Jiangsu Hengrui Pharmaceutical Co., Ltd.",
+   "licensee_name": "Dr. Reddy's Laboratories",
+   "therapeutic_area": "oncology",
+   "modality": "small_molecule",
+   "phase_at_signing": "approved",
+   "deal_type": "license",
+   "territory": "regional",
+   "territories_included": [
+    "India"
+   ],
+   "upfront_usd": 3000000,
+   "announced_date": "2023-10-08"
   },
   {
    "id": "d6aa5edb-25fb-42a3-b686-03d31f750fff",
@@ -6341,6 +6307,21 @@
    ],
    "upfront_usd": 300000,
    "announced_date": "2025-02-06"
+  },
+  {
+   "id": "e26465be-05b1-455c-9d84-88903ed379df",
+   "licensor_name": "Sonoma Biotherapeutics",
+   "licensee_name": "Regeneron Pharmaceuticals",
+   "therapeutic_area": "immunology",
+   "modality": "cell_therapy",
+   "phase_at_signing": "discovery",
+   "deal_type": "collaboration",
+   "territory": "global",
+   "territories_included": [
+    "global"
+   ],
+   "upfront_usd": 75000000,
+   "announced_date": "2023-03-28"
   },
   {
    "id": "e27e3ab2-d1c5-414f-a9c2-63e7b839700c",
@@ -7580,7 +7561,7 @@
    "royalty_max": null,
    "multiplier": 3,
    "sample_size": 7,
-   "calibrated_at": "2026-11-17T10:00:59.110132+00:00"
+   "calibrated_at": "2026-12-01T10:00:52.31915+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7595,9 +7576,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.49,
-   "sample_size": 14,
-   "calibrated_at": "2026-11-17T10:00:53.024106+00:00"
+   "multiplier": 0.6,
+   "sample_size": 15,
+   "calibrated_at": "2026-12-01T10:00:51.906437+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7631,7 +7612,7 @@
    "royalty_max": null,
    "multiplier": 3,
    "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:56.674079+00:00"
+   "calibrated_at": "2026-12-01T10:00:57.4413+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7647,8 +7628,8 @@
    "royalty_base": null,
    "royalty_max": null,
    "multiplier": 0.3,
-   "sample_size": 13,
-   "calibrated_at": "2026-11-17T10:00:59.512489+00:00"
+   "sample_size": 12,
+   "calibrated_at": "2026-12-01T10:00:59.574036+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7748,9 +7729,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.24,
-   "sample_size": 28,
-   "calibrated_at": "2026-11-17T10:00:57.945789+00:00"
+   "multiplier": 1.29,
+   "sample_size": 26,
+   "calibrated_at": "2026-12-01T10:00:53.640328+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7765,9 +7746,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.21,
+   "multiplier": 1.26,
    "sample_size": 11,
-   "calibrated_at": "2026-11-17T10:00:57.525754+00:00"
+   "calibrated_at": "2026-12-01T10:00:58.513084+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7816,9 +7797,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.3,
-   "sample_size": 14,
-   "calibrated_at": "2026-11-17T10:00:55.440303+00:00"
+   "multiplier": 0.36,
+   "sample_size": 17,
+   "calibrated_at": "2026-12-01T10:00:55.629309+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7833,9 +7814,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 2.16,
-   "sample_size": 11,
-   "calibrated_at": "2026-11-17T10:00:56.103647+00:00"
+   "multiplier": 2.1,
+   "sample_size": 13,
+   "calibrated_at": "2026-12-01T10:00:53.331186+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7867,9 +7848,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.16,
+   "multiplier": 1,
    "sample_size": 7,
-   "calibrated_at": "2026-11-17T10:00:57.309411+00:00"
+   "calibrated_at": "2026-12-01T10:00:58.32208+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7885,8 +7866,8 @@
    "royalty_base": null,
    "royalty_max": null,
    "multiplier": 0.3,
-   "sample_size": 12,
-   "calibrated_at": "2026-11-17T10:00:57.096522+00:00"
+   "sample_size": 13,
+   "calibrated_at": "2026-12-01T10:00:58.04281+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7935,9 +7916,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.23,
+   "multiplier": 2.2,
    "sample_size": 11,
-   "calibrated_at": "2026-11-17T10:00:54.043061+00:00"
+   "calibrated_at": "2026-12-01T10:00:52.885454+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -7952,9 +7933,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.44,
+   "multiplier": 1.43,
    "sample_size": 5,
-   "calibrated_at": "2026-11-17T10:00:54.5143+00:00"
+   "calibrated_at": "2026-12-01T10:00:54.496919+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8003,9 +7984,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.37,
-   "sample_size": 19,
-   "calibrated_at": "2026-11-17T10:00:53.63352+00:00"
+   "multiplier": 0.39,
+   "sample_size": 21,
+   "calibrated_at": "2026-12-01T10:00:52.666649+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8020,9 +8001,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.62,
-   "sample_size": 33,
-   "calibrated_at": "2026-11-17T10:00:52.808476+00:00"
+   "multiplier": 1.42,
+   "sample_size": 34,
+   "calibrated_at": "2026-12-01T10:00:51.715774+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8037,9 +8018,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 2.48,
-   "sample_size": 22,
-   "calibrated_at": "2026-11-17T10:00:53.248301+00:00"
+   "multiplier": 2.64,
+   "sample_size": 24,
+   "calibrated_at": "2026-12-01T10:00:52.113204+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8054,9 +8035,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.93,
+   "multiplier": 2.05,
    "sample_size": 10,
-   "calibrated_at": "2026-11-17T10:00:54.292301+00:00"
+   "calibrated_at": "2026-12-01T10:00:53.121134+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8071,9 +8052,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.31,
+   "multiplier": 0.32,
    "sample_size": 7,
-   "calibrated_at": "2026-11-17T10:00:52.582928+00:00"
+   "calibrated_at": "2026-12-01T10:00:51.370866+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8105,9 +8086,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.65,
-   "sample_size": 30,
-   "calibrated_at": "2026-11-17T10:00:55.177299+00:00"
+   "multiplier": 0.56,
+   "sample_size": 27,
+   "calibrated_at": "2026-12-01T10:00:55.425308+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8141,7 +8122,7 @@
    "royalty_max": null,
    "multiplier": 0.3,
    "sample_size": 5,
-   "calibrated_at": "2026-11-17T10:00:57.735881+00:00"
+   "calibrated_at": "2026-12-01T10:00:58.69925+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8156,9 +8137,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.47,
-   "sample_size": 13,
-   "calibrated_at": "2026-11-17T10:00:56.325173+00:00"
+   "multiplier": 2.18,
+   "sample_size": 12,
+   "calibrated_at": "2026-12-01T10:00:56.50831+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8173,9 +8154,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.71,
-   "sample_size": 47,
-   "calibrated_at": "2026-11-17T10:00:54.948302+00:00"
+   "multiplier": 0.66,
+   "sample_size": 55,
+   "calibrated_at": "2026-12-01T10:00:55.06795+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8192,7 +8173,7 @@
    "royalty_max": null,
    "multiplier": 2.53,
    "sample_size": 9,
-   "calibrated_at": "2026-11-17T10:00:58.160914+00:00"
+   "calibrated_at": "2026-12-01T10:00:58.906204+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8207,9 +8188,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.64,
+   "multiplier": 0.83,
    "sample_size": 8,
-   "calibrated_at": "2026-11-17T10:00:58.521691+00:00"
+   "calibrated_at": "2026-12-01T10:00:59.139421+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8241,9 +8222,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 2.88,
+   "multiplier": 2.58,
    "sample_size": 8,
-   "calibrated_at": "2026-11-17T10:00:55.665301+00:00"
+   "calibrated_at": "2026-12-01T10:00:55.845663+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8275,9 +8256,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.98,
-   "sample_size": 5,
-   "calibrated_at": "2026-11-17T10:00:59.75513+00:00"
+   "multiplier": 1.44,
+   "sample_size": 6,
+   "calibrated_at": "2026-12-01T10:00:59.808192+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8292,9 +8273,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.57,
+   "multiplier": 0.54,
    "sample_size": 30,
-   "calibrated_at": "2026-11-17T10:00:54.733302+00:00"
+   "calibrated_at": "2026-12-01T10:00:54.691961+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8309,9 +8290,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 0.99,
-   "sample_size": 19,
-   "calibrated_at": "2026-11-17T10:00:56.905134+00:00"
+   "multiplier": 1.02,
+   "sample_size": 20,
+   "calibrated_at": "2026-12-01T10:00:54.267622+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8343,9 +8324,9 @@
    "total_value_high": null,
    "royalty_base": null,
    "royalty_max": null,
-   "multiplier": 1.03,
-   "sample_size": 7,
-   "calibrated_at": "2026-11-17T10:00:59.97422+00:00"
+   "multiplier": 0.94,
+   "sample_size": 8,
+   "calibrated_at": "2026-12-01T10:00:59.366461+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8362,7 +8343,7 @@
    "royalty_max": null,
    "multiplier": 0.78,
    "sample_size": 15,
-   "calibrated_at": "2026-11-17T10:00:55.874428+00:00"
+   "calibrated_at": "2026-12-01T10:00:56.082222+00:00"
   },
   {
    "calibration_type": "modality_multiplier",
@@ -8454,68 +8435,68 @@
    "therapeutic_area": "cardiovascular",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 14.5,
-   "upfront_median": 35.5,
-   "upfront_high": 321.3,
-   "total_value_low": 80.8,
-   "total_value_median": 198.5,
-   "total_value_high": 526.3,
+   "upfront_low": 11,
+   "upfront_median": 25,
+   "upfront_high": 235,
+   "total_value_low": 66,
+   "total_value_median": 175,
+   "total_value_high": 350,
    "royalty_base": 7.5,
    "royalty_max": 22,
    "multiplier": null,
-   "sample_size": 11,
-   "calibrated_at": "2026-11-17T10:00:41.479914+00:00"
+   "sample_size": 10,
+   "calibrated_at": "2026-12-01T10:00:42.570834+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "cardiovascular",
    "phase": "phase1",
    "modality": null,
-   "upfront_low": 32.5,
-   "upfront_median": 60,
-   "upfront_high": 87.5,
-   "total_value_low": 225,
-   "total_value_median": 598,
-   "total_value_high": 1088,
+   "upfront_low": 25,
+   "upfront_median": 55,
+   "upfront_high": 80,
+   "total_value_low": 210,
+   "total_value_median": 411.5,
+   "total_value_high": 965.5,
    "royalty_base": null,
    "royalty_max": null,
    "multiplier": null,
-   "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:45.648555+00:00"
+   "sample_size": 7,
+   "calibrated_at": "2026-12-01T10:00:40.85705+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "cardiovascular",
    "phase": "phase2",
    "modality": null,
-   "upfront_low": 16.3,
-   "upfront_median": 62.5,
-   "upfront_high": 251.3,
+   "upfront_low": 27.5,
+   "upfront_median": 75,
+   "upfront_high": 205,
    "total_value_low": 36.2,
    "total_value_median": 114.1,
    "total_value_high": 1025,
-   "royalty_base": 10,
-   "royalty_max": 13,
+   "royalty_base": 12.5,
+   "royalty_max": 17.5,
    "multiplier": null,
-   "sample_size": 12,
-   "calibrated_at": "2026-11-17T10:00:39.820876+00:00"
+   "sample_size": 13,
+   "calibrated_at": "2026-12-01T10:00:40.219788+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "cardiovascular",
    "phase": "phase3",
    "modality": null,
-   "upfront_low": 16.3,
-   "upfront_median": 115,
-   "upfront_high": 222.5,
+   "upfront_low": 17.5,
+   "upfront_median": 130,
+   "upfront_high": 215,
    "total_value_low": 48.8,
    "total_value_median": 258.8,
    "total_value_high": 547.5,
-   "royalty_base": 50,
-   "royalty_max": 2.5,
+   "royalty_base": 15,
+   "royalty_max": 5,
    "multiplier": null,
    "sample_size": 12,
-   "calibrated_at": "2026-11-17T10:00:37.6411+00:00"
+   "calibrated_at": "2026-12-01T10:00:38.039151+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8524,32 +8505,32 @@
    "modality": null,
    "upfront_low": 3.1,
    "upfront_median": 10,
-   "upfront_high": 60,
-   "total_value_low": 49.8,
-   "total_value_median": 271.8,
-   "total_value_high": 547.5,
-   "royalty_base": 3.5,
-   "royalty_max": 8,
+   "upfront_high": 53.8,
+   "total_value_low": 46.5,
+   "total_value_median": 95,
+   "total_value_high": 527.5,
+   "royalty_base": 4,
+   "royalty_max": 10,
    "multiplier": null,
    "sample_size": 15,
-   "calibrated_at": "2026-11-17T10:00:40.644213+00:00"
+   "calibrated_at": "2026-12-01T10:00:40.6551+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "dermatology",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 3.4,
-   "upfront_median": 19,
-   "upfront_high": 33,
-   "total_value_low": 8,
-   "total_value_median": 26.8,
-   "total_value_high": 95,
+   "upfront_low": 5.8,
+   "upfront_median": 19.5,
+   "upfront_high": 34.5,
+   "total_value_low": 10.3,
+   "total_value_median": 45.4,
+   "total_value_high": 130,
    "royalty_base": 10,
    "royalty_max": 19,
    "multiplier": null,
-   "sample_size": 18,
-   "calibrated_at": "2026-11-17T10:00:38.375881+00:00"
+   "sample_size": 17,
+   "calibrated_at": "2026-12-01T10:00:39.002311+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8576,31 +8557,31 @@
    "upfront_low": 26.3,
    "upfront_median": 80,
    "upfront_high": 177.8,
-   "total_value_low": 267,
-   "total_value_median": 680,
-   "total_value_high": 1111,
+   "total_value_low": 282.8,
+   "total_value_median": 715,
+   "total_value_high": 1290.3,
    "royalty_base": 9,
    "royalty_max": 19,
    "multiplier": null,
-   "sample_size": 10,
-   "calibrated_at": "2026-11-17T10:00:47.147661+00:00"
+   "sample_size": 11,
+   "calibrated_at": "2026-12-01T10:00:46.965631+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "dermatology",
    "phase": "phase3",
    "modality": null,
-   "upfront_low": 10,
-   "upfront_median": 10,
-   "upfront_high": 15,
-   "total_value_low": 111.5,
-   "total_value_median": 173,
-   "total_value_high": 177,
-   "royalty_base": 10,
-   "royalty_max": 11,
+   "upfront_low": 8.3,
+   "upfront_median": 12.5,
+   "upfront_high": 155.3,
+   "total_value_low": 175,
+   "total_value_median": 177,
+   "total_value_high": 179,
+   "royalty_base": null,
+   "royalty_max": 12,
    "multiplier": null,
-   "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:50.587252+00:00"
+   "sample_size": 5,
+   "calibrated_at": "2026-12-01T10:00:50.291115+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8617,7 +8598,7 @@
    "royalty_max": 9,
    "multiplier": null,
    "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:40.250301+00:00"
+   "calibrated_at": "2026-12-01T10:00:40.435244+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8634,7 +8615,7 @@
    "royalty_max": null,
    "multiplier": null,
    "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:47.379416+00:00"
+   "calibrated_at": "2026-12-01T10:00:47.358807+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8685,7 +8666,7 @@
    "royalty_max": null,
    "multiplier": null,
    "sample_size": 5,
-   "calibrated_at": "2026-11-17T10:00:48.518099+00:00"
+   "calibrated_at": "2026-12-01T10:00:48.199046+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8743,34 +8724,34 @@
    "therapeutic_area": "immunology",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 5,
-   "upfront_median": 30,
-   "upfront_high": 929,
-   "total_value_low": 84.2,
-   "total_value_median": 396.3,
-   "total_value_high": 1882.3,
+   "upfront_low": 4.4,
+   "upfront_median": 26,
+   "upfront_high": 341,
+   "total_value_low": 78.9,
+   "total_value_median": 327.5,
+   "total_value_high": 929,
    "royalty_base": 13,
    "royalty_max": 13,
    "multiplier": null,
-   "sample_size": 18,
-   "calibrated_at": "2026-11-17T10:00:41.041974+00:00"
+   "sample_size": 17,
+   "calibrated_at": "2026-12-01T10:00:41.540325+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "immunology",
    "phase": "phase1",
    "modality": null,
-   "upfront_low": 3,
+   "upfront_low": 5.3,
    "upfront_median": 33,
-   "upfront_high": 111,
-   "total_value_low": 197.9,
-   "total_value_median": 791.5,
-   "total_value_high": 1852.8,
+   "upfront_high": 78,
+   "total_value_low": 233.8,
+   "total_value_median": 613,
+   "total_value_high": 1040.5,
    "royalty_base": 100,
    "royalty_max": 19,
    "multiplier": null,
-   "sample_size": 10,
-   "calibrated_at": "2026-11-17T10:00:49.175807+00:00"
+   "sample_size": 7,
+   "calibrated_at": "2026-12-01T10:00:42.79508+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8787,24 +8768,24 @@
    "royalty_max": 13.5,
    "multiplier": null,
    "sample_size": 20,
-   "calibrated_at": "2026-11-17T10:00:39.107971+00:00"
+   "calibrated_at": "2026-12-01T10:00:39.44939+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "immunology",
    "phase": "phase3",
    "modality": null,
-   "upfront_low": 30,
+   "upfront_low": 21,
    "upfront_median": 50,
-   "upfront_high": 156.8,
-   "total_value_low": 150.7,
-   "total_value_median": 220,
-   "total_value_high": 1548.8,
+   "upfront_high": 100,
+   "total_value_low": 150,
+   "total_value_median": 190,
+   "total_value_high": 1245,
    "royalty_base": 10,
    "royalty_max": 19,
    "multiplier": null,
    "sample_size": 22,
-   "calibrated_at": "2026-11-17T10:00:48.764086+00:00"
+   "calibrated_at": "2026-12-01T10:00:48.414055+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8813,134 +8794,134 @@
    "modality": null,
    "upfront_low": 1.5,
    "upfront_median": 5,
-   "upfront_high": 28,
-   "total_value_low": 54.1,
+   "upfront_high": 25,
+   "total_value_low": 56.3,
    "total_value_median": 389.9,
-   "total_value_high": 1659,
+   "total_value_high": 1509.4,
    "royalty_base": 100,
    "royalty_max": 6,
    "multiplier": null,
    "sample_size": 27,
-   "calibrated_at": "2026-11-17T10:00:43.125679+00:00"
+   "calibrated_at": "2026-12-01T10:00:44.044494+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "infectiousDisease",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 18.4,
-   "upfront_median": 137.5,
-   "upfront_high": 434.5,
-   "total_value_low": 111.3,
-   "total_value_median": 443.3,
-   "total_value_high": 749,
-   "royalty_base": 12.5,
+   "upfront_low": 14.3,
+   "upfront_median": 95,
+   "upfront_high": 303.5,
+   "total_value_low": 132.5,
+   "total_value_median": 361.5,
+   "total_value_high": 697,
+   "royalty_base": 10,
    "royalty_max": 19,
    "multiplier": null,
-   "sample_size": 19,
-   "calibrated_at": "2026-11-17T10:00:45.055094+00:00"
+   "sample_size": 21,
+   "calibrated_at": "2026-12-01T10:00:45.546685+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "infectiousDisease",
    "phase": "phase1",
    "modality": null,
-   "upfront_low": 33.1,
-   "upfront_median": 107.5,
-   "upfront_high": 256.3,
-   "total_value_low": 240,
-   "total_value_median": 532.5,
-   "total_value_high": 795,
+   "upfront_low": 26.3,
+   "upfront_median": 40,
+   "upfront_high": 270,
+   "total_value_low": 225,
+   "total_value_median": 285,
+   "total_value_high": 780,
    "royalty_base": null,
-   "royalty_max": 15,
+   "royalty_max": null,
    "multiplier": null,
-   "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:51.749987+00:00"
+   "sample_size": 5,
+   "calibrated_at": "2026-12-01T10:00:50.70979+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "infectiousDisease",
    "phase": "phase2",
    "modality": null,
-   "upfront_low": 22.5,
+   "upfront_low": 20,
    "upfront_median": 25,
-   "upfront_high": 140.9,
-   "total_value_low": 136.3,
-   "total_value_median": 419.8,
-   "total_value_high": 946,
-   "royalty_base": 12,
-   "royalty_max": 16,
+   "upfront_high": 57.8,
+   "total_value_low": 127.3,
+   "total_value_median": 361,
+   "total_value_high": 838,
+   "royalty_base": 10,
+   "royalty_max": 19,
    "multiplier": null,
-   "sample_size": 10,
-   "calibrated_at": "2026-11-17T10:00:49.388403+00:00"
+   "sample_size": 12,
+   "calibrated_at": "2026-12-01T10:00:46.038826+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "infectiousDisease",
    "phase": "phase3",
    "modality": null,
-   "upfront_low": 5,
-   "upfront_median": 66,
-   "upfront_high": 175,
-   "total_value_low": 224,
-   "total_value_median": 460,
-   "total_value_high": 570,
+   "upfront_low": 7.5,
+   "upfront_median": 48,
+   "upfront_high": 148.3,
+   "total_value_low": 133.7,
+   "total_value_median": 442.5,
+   "total_value_high": 561.3,
    "royalty_base": 58.5,
    "royalty_max": 13.5,
    "multiplier": null,
-   "sample_size": 11,
-   "calibrated_at": "2026-11-17T10:00:42.899534+00:00"
+   "sample_size": 12,
+   "calibrated_at": "2026-12-01T10:00:42.378549+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "infectiousDisease",
    "phase": "preclinical",
    "modality": null,
-   "upfront_low": 2.1,
-   "upfront_median": 7.5,
-   "upfront_high": 38.5,
-   "total_value_low": 48.5,
+   "upfront_low": 3.5,
+   "upfront_median": 13.5,
+   "upfront_high": 44.3,
+   "total_value_low": 47.3,
    "total_value_median": 152.3,
    "total_value_high": 780,
    "royalty_base": 8,
    "royalty_max": 12,
    "multiplier": null,
-   "sample_size": 17,
-   "calibrated_at": "2026-11-17T10:00:46.764157+00:00"
+   "sample_size": 16,
+   "calibrated_at": "2026-12-01T10:00:46.766375+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "metabolic",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 6,
-   "upfront_median": 10,
-   "upfront_high": 100,
-   "total_value_low": 20,
-   "total_value_median": 132,
-   "total_value_high": 270,
+   "upfront_low": 6.9,
+   "upfront_median": 10.5,
+   "upfront_high": 200,
+   "total_value_low": 93.5,
+   "total_value_median": 149,
+   "total_value_high": 471.3,
    "royalty_base": 10,
    "royalty_max": 15,
    "multiplier": null,
-   "sample_size": 10,
-   "calibrated_at": "2026-11-17T10:00:48.106455+00:00"
+   "sample_size": 9,
+   "calibrated_at": "2026-12-01T10:00:47.595808+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "metabolic",
    "phase": "phase1",
    "modality": null,
-   "upfront_low": 47.5,
-   "upfront_median": 110,
-   "upfront_high": 142.5,
-   "total_value_low": 760,
-   "total_value_median": 1030,
-   "total_value_high": 1200,
+   "upfront_low": 65,
+   "upfront_median": 120,
+   "upfront_high": 150,
+   "total_value_low": 827.5,
+   "total_value_median": 1115,
+   "total_value_high": 1807.5,
    "royalty_base": null,
    "royalty_max": null,
    "multiplier": null,
-   "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:50.147132+00:00"
+   "sample_size": 7,
+   "calibrated_at": "2026-12-01T10:00:49.615989+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8957,7 +8938,7 @@
    "royalty_max": 10,
    "multiplier": null,
    "sample_size": 7,
-   "calibrated_at": "2026-11-17T10:00:51.538427+00:00"
+   "calibrated_at": "2026-12-01T10:00:50.501239+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -8981,51 +8962,51 @@
    "therapeutic_area": "metabolic",
    "phase": "preclinical",
    "modality": null,
-   "upfront_low": 8.8,
-   "upfront_median": 23.5,
-   "upfront_high": 81.3,
-   "total_value_low": 288.8,
-   "total_value_median": 506.7,
-   "total_value_high": 983.8,
-   "royalty_base": 8,
-   "royalty_max": 6,
+   "upfront_low": 7.5,
+   "upfront_median": 22,
+   "upfront_high": 65,
+   "total_value_low": 300,
+   "total_value_median": 513.4,
+   "total_value_high": 995,
+   "royalty_base": 54,
+   "royalty_max": 8.5,
    "multiplier": null,
-   "sample_size": 18,
-   "calibrated_at": "2026-11-17T10:00:44.132885+00:00"
+   "sample_size": 17,
+   "calibrated_at": "2026-12-01T10:00:45.094829+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "neurology",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 10.5,
+   "upfront_low": 9,
    "upfront_median": 53,
-   "upfront_high": 120,
-   "total_value_low": 122.3,
-   "total_value_median": 185,
-   "total_value_high": 617.5,
-   "royalty_base": 9,
+   "upfront_high": 100,
+   "total_value_low": 121.4,
+   "total_value_median": 176,
+   "total_value_high": 603.8,
+   "royalty_base": 10,
    "royalty_max": 25,
    "multiplier": null,
-   "sample_size": 19,
-   "calibrated_at": "2026-11-17T10:00:41.269774+00:00"
+   "sample_size": 21,
+   "calibrated_at": "2026-12-01T10:00:41.778693+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "neurology",
    "phase": "phase1",
    "modality": null,
-   "upfront_low": 15,
-   "upfront_median": 40,
-   "upfront_high": 50,
-   "total_value_low": 252.5,
-   "total_value_median": 813.8,
-   "total_value_high": 1575,
+   "upfront_low": 20,
+   "upfront_median": 47.5,
+   "upfront_high": 560,
+   "total_value_low": 553.8,
+   "total_value_median": 1068.8,
+   "total_value_high": 1983.8,
    "royalty_base": 100,
    "royalty_max": 9,
    "multiplier": null,
    "sample_size": 9,
-   "calibrated_at": "2026-11-17T10:00:38.745507+00:00"
+   "calibrated_at": "2026-12-01T10:00:39.238155+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9042,7 +9023,7 @@
    "royalty_max": 16,
    "multiplier": null,
    "sample_size": 20,
-   "calibrated_at": "2026-11-17T10:00:43.531785+00:00"
+   "calibrated_at": "2026-12-01T10:00:44.299675+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9059,7 +9040,7 @@
    "royalty_max": 22,
    "multiplier": null,
    "sample_size": 7,
-   "calibrated_at": "2026-11-17T10:00:51.962404+00:00"
+   "calibrated_at": "2026-12-01T10:00:50.911352+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9068,15 +9049,15 @@
    "modality": null,
    "upfront_low": 5,
    "upfront_median": 24.5,
-   "upfront_high": 50.6,
+   "upfront_high": 51.9,
    "total_value_low": 68,
    "total_value_median": 510.5,
-   "total_value_high": 1213.1,
-   "royalty_base": 8.5,
-   "royalty_max": 9,
+   "total_value_high": 1327.5,
+   "royalty_base": 6.5,
+   "royalty_max": 10.5,
    "multiplier": null,
-   "sample_size": 42,
-   "calibrated_at": "2026-11-17T10:00:44.512569+00:00"
+   "sample_size": 39,
+   "calibrated_at": "2026-12-01T10:00:45.316629+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9089,28 +9070,28 @@
    "total_value_low": 144.9,
    "total_value_median": 316.5,
    "total_value_high": 728.8,
-   "royalty_base": 10.5,
-   "royalty_max": 23,
+   "royalty_base": 10,
+   "royalty_max": 22.5,
    "multiplier": null,
    "sample_size": 38,
-   "calibrated_at": "2026-11-17T10:00:42.278597+00:00"
+   "calibrated_at": "2026-12-01T10:00:43.407308+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "oncology",
    "phase": "phase1",
    "modality": null,
-   "upfront_low": 23.5,
+   "upfront_low": 17.5,
    "upfront_median": 60,
-   "upfront_high": 105,
-   "total_value_low": 283.8,
-   "total_value_median": 827.5,
-   "total_value_high": 1540,
+   "upfront_high": 110,
+   "total_value_low": 285,
+   "total_value_median": 795,
+   "total_value_high": 1530,
    "royalty_base": 10,
    "royalty_max": 12,
    "multiplier": null,
-   "sample_size": 53,
-   "calibrated_at": "2026-11-17T10:00:36.984817+00:00"
+   "sample_size": 54,
+   "calibrated_at": "2026-12-01T10:00:37.374055+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9118,16 +9099,16 @@
    "phase": "phase2",
    "modality": null,
    "upfront_low": 10,
-   "upfront_median": 35,
-   "upfront_high": 170,
-   "total_value_low": 138.4,
-   "total_value_median": 323,
-   "total_value_high": 956.3,
-   "royalty_base": 11,
+   "upfront_median": 29.2,
+   "upfront_high": 160,
+   "total_value_low": 135.8,
+   "total_value_median": 294.3,
+   "total_value_high": 942.5,
+   "royalty_base": 10,
    "royalty_max": 9.5,
    "multiplier": null,
-   "sample_size": 42,
-   "calibrated_at": "2026-11-17T10:00:46.195284+00:00"
+   "sample_size": 45,
+   "calibrated_at": "2026-12-01T10:00:46.253896+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9135,50 +9116,50 @@
    "phase": "phase3",
    "modality": null,
    "upfront_low": 22,
-   "upfront_median": 97.5,
+   "upfront_median": 63.1,
    "upfront_high": 250,
-   "total_value_low": 155.5,
-   "total_value_median": 584.8,
+   "total_value_low": 152.3,
+   "total_value_median": 547,
    "total_value_high": 1750,
    "royalty_base": 10,
    "royalty_max": 12.5,
    "multiplier": null,
    "sample_size": 34,
-   "calibrated_at": "2026-11-17T10:00:43.920457+00:00"
+   "calibrated_at": "2026-12-01T10:00:42.008636+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "oncology",
    "phase": "preclinical",
    "modality": null,
-   "upfront_low": 2.3,
-   "upfront_median": 10.4,
+   "upfront_low": 2,
+   "upfront_median": 10,
    "upfront_high": 30,
-   "total_value_low": 106.8,
+   "total_value_low": 118.5,
    "total_value_median": 526,
-   "total_value_high": 1107.3,
+   "total_value_high": 1115.8,
    "royalty_base": 9,
    "royalty_max": 9,
    "multiplier": null,
-   "sample_size": 94,
-   "calibrated_at": "2026-11-17T10:00:37.393858+00:00"
+   "sample_size": 97,
+   "calibrated_at": "2026-12-01T10:00:37.79292+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "ophthalmology",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 15.5,
-   "upfront_median": 60,
-   "upfront_high": 381,
-   "total_value_low": 292.9,
-   "total_value_median": 397.5,
-   "total_value_high": 932.5,
-   "royalty_base": 7.4,
+   "upfront_low": 24.1,
+   "upfront_median": 55,
+   "upfront_high": 300.8,
+   "total_value_low": 149,
+   "total_value_median": 385,
+   "total_value_high": 410,
+   "royalty_base": 10,
    "royalty_max": 8.8,
    "multiplier": null,
-   "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:50.393205+00:00"
+   "sample_size": 7,
+   "calibrated_at": "2026-12-01T10:00:49.808388+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9202,51 +9183,51 @@
    "therapeutic_area": "ophthalmology",
    "phase": "phase3",
    "modality": null,
-   "upfront_low": 3.5,
+   "upfront_low": 9.1,
    "upfront_median": 35,
-   "upfront_high": 82.5,
-   "total_value_low": 105.5,
-   "total_value_median": 165,
-   "total_value_high": 455.5,
+   "upfront_high": 91.3,
+   "total_value_low": 135,
+   "total_value_median": 212,
+   "total_value_high": 475.8,
    "royalty_base": 10,
    "royalty_max": 4,
    "multiplier": null,
-   "sample_size": 14,
-   "calibrated_at": "2026-11-17T10:00:49.942299+00:00"
+   "sample_size": 13,
+   "calibrated_at": "2026-12-01T10:00:49.397607+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "ophthalmology",
    "phase": "preclinical",
    "modality": null,
-   "upfront_low": 3.9,
-   "upfront_median": 11,
-   "upfront_high": 25.5,
+   "upfront_low": 5.5,
+   "upfront_median": 11.7,
+   "upfront_high": 31,
    "total_value_low": 87.9,
    "total_value_median": 127,
    "total_value_high": 397.1,
-   "royalty_base": 7.5,
-   "royalty_max": 8,
+   "royalty_base": 5,
+   "royalty_max": 6,
    "multiplier": null,
-   "sample_size": 14,
-   "calibrated_at": "2026-11-17T10:00:46.569758+00:00"
+   "sample_size": 13,
+   "calibrated_at": "2026-12-01T10:00:46.442114+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "other",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 0.9,
-   "upfront_median": 9,
-   "upfront_high": 46,
-   "total_value_low": 7.3,
-   "total_value_median": 68.5,
-   "total_value_high": 170,
+   "upfront_low": 0.8,
+   "upfront_median": 10,
+   "upfront_high": 49,
+   "total_value_low": 10.1,
+   "total_value_median": 83.1,
+   "total_value_high": 170.3,
    "royalty_base": 10,
-   "royalty_max": 19,
+   "royalty_max": 10,
    "multiplier": null,
-   "sample_size": 24,
-   "calibrated_at": "2026-11-17T10:00:48.967649+00:00"
+   "sample_size": 23,
+   "calibrated_at": "2026-12-01T10:00:48.80688+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9263,24 +9244,24 @@
    "royalty_max": 12,
    "multiplier": null,
    "sample_size": 5,
-   "calibrated_at": "2026-11-17T10:00:52.336701+00:00"
+   "calibrated_at": "2026-12-01T10:00:51.121311+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "other",
    "phase": "phase3",
    "modality": null,
-   "upfront_low": 3.5,
+   "upfront_low": 4.3,
    "upfront_median": 8,
-   "upfront_high": 12.5,
-   "total_value_low": 13,
-   "total_value_median": 18.8,
-   "total_value_high": 23,
-   "royalty_base": 100,
-   "royalty_max": 4,
+   "upfront_high": 13.8,
+   "total_value_low": 15.9,
+   "total_value_median": 23,
+   "total_value_high": 87.5,
+   "royalty_base": 10,
+   "royalty_max": 8,
    "multiplier": null,
-   "sample_size": 6,
-   "calibrated_at": "2026-11-17T10:00:39.576377+00:00"
+   "sample_size": 8,
+   "calibrated_at": "2026-12-01T10:00:39.839156+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9290,31 +9271,31 @@
    "upfront_low": 5.2,
    "upfront_median": 25,
    "upfront_high": 50,
-   "total_value_low": 104.9,
-   "total_value_median": 397,
-   "total_value_high": 1500,
-   "royalty_base": 10,
-   "royalty_max": 7.5,
+   "total_value_low": 109.8,
+   "total_value_median": 332,
+   "total_value_high": 1390,
+   "royalty_base": 9,
+   "royalty_max": 6,
    "multiplier": null,
-   "sample_size": 50,
-   "calibrated_at": "2026-11-17T10:00:45.396195+00:00"
+   "sample_size": 48,
+   "calibrated_at": "2026-12-01T10:00:44.521446+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "rareDisease",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 28.1,
+   "upfront_low": 32.5,
    "upfront_median": 120,
-   "upfront_high": 669.3,
-   "total_value_low": 96.6,
-   "total_value_median": 547.5,
-   "total_value_high": 1259.3,
-   "royalty_base": 10,
+   "upfront_high": 525,
+   "total_value_low": 110,
+   "total_value_median": 445,
+   "total_value_high": 1095,
+   "royalty_base": 11.5,
    "royalty_max": 30,
    "multiplier": null,
-   "sample_size": 17,
-   "calibrated_at": "2026-11-17T10:00:38.025249+00:00"
+   "sample_size": 14,
+   "calibrated_at": "2026-12-01T10:00:38.595595+00:00"
   },
   {
    "calibration_type": "phase_baseline",
@@ -9322,8 +9303,8 @@
    "phase": "phase1",
    "modality": null,
    "upfront_low": 6.5,
-   "upfront_median": 20,
-   "upfront_high": 54.5,
+   "upfront_median": 29,
+   "upfront_high": 94.5,
    "total_value_low": 82,
    "total_value_median": 213,
    "total_value_high": 242,
@@ -9331,75 +9312,75 @@
    "royalty_max": 9.5,
    "multiplier": null,
    "sample_size": 8,
-   "calibrated_at": "2026-11-17T10:00:48.299949+00:00"
+   "calibrated_at": "2026-12-01T10:00:47.814452+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "rareDisease",
    "phase": "phase2",
    "modality": null,
-   "upfront_low": 15,
-   "upfront_median": 20,
-   "upfront_high": 25,
-   "total_value_low": 140,
-   "total_value_median": 225,
-   "total_value_high": 340,
-   "royalty_base": 7,
+   "upfront_low": 18,
+   "upfront_median": 22.5,
+   "upfront_high": 30,
+   "total_value_low": 165,
+   "total_value_median": 250,
+   "total_value_high": 735,
+   "royalty_base": 8.5,
    "royalty_max": 15,
    "multiplier": null,
    "sample_size": 11,
-   "calibrated_at": "2026-11-17T10:00:49.730465+00:00"
+   "calibrated_at": "2026-12-01T10:00:49.031171+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "rareDisease",
    "phase": "phase3",
    "modality": null,
-   "upfront_low": 19.4,
-   "upfront_median": 69,
-   "upfront_high": 95,
-   "total_value_low": 94.3,
-   "total_value_median": 247.8,
-   "total_value_high": 753.8,
+   "upfront_low": 18,
+   "upfront_median": 65,
+   "upfront_high": 100,
+   "total_value_low": 73.5,
+   "total_value_median": 264.6,
+   "total_value_high": 652.5,
    "royalty_base": 17.5,
-   "royalty_max": 29.5,
+   "royalty_max": 27.5,
    "multiplier": null,
-   "sample_size": 14,
-   "calibrated_at": "2026-11-17T10:00:50.976179+00:00"
+   "sample_size": 17,
+   "calibrated_at": "2026-12-01T10:00:50.061856+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "rareDisease",
    "phase": "preclinical",
    "modality": null,
-   "upfront_low": 11,
-   "upfront_median": 20,
-   "upfront_high": 46,
-   "total_value_low": 150.4,
-   "total_value_median": 295,
-   "total_value_high": 805.5,
+   "upfront_low": 10,
+   "upfront_median": 17.5,
+   "upfront_high": 48,
+   "total_value_low": 130.8,
+   "total_value_median": 273,
+   "total_value_high": 456,
    "royalty_base": 10,
-   "royalty_max": 10,
+   "royalty_max": 9.5,
    "multiplier": null,
-   "sample_size": 25,
-   "calibrated_at": "2026-11-17T10:00:41.912471+00:00"
+   "sample_size": 27,
+   "calibrated_at": "2026-12-01T10:00:43.185299+00:00"
   },
   {
    "calibration_type": "phase_baseline",
    "therapeutic_area": "womensHealth",
    "phase": "approved",
    "modality": null,
-   "upfront_low": 127.5,
-   "upfront_median": 350,
-   "upfront_high": 1650,
-   "total_value_low": 775,
-   "total_value_median": 2900,
-   "total_value_high": 6030,
-   "royalty_base": 8,
-   "royalty_max": 12,
+   "upfront_low": 218.8,
+   "upfront_median": 975,
+   "upfront_high": 1675,
+   "total_value_low": 1625,
+   "total_value_median": 3130,
+   "total_value_high": 7365,
+   "royalty_base": null,
+   "royalty_max": null,
    "multiplier": null,
-   "sample_size": 8,
-   "calibrated_at": "2026-11-17T10:00:42.488197+00:00"
+   "sample_size": 7,
+   "calibrated_at": "2026-12-01T10:00:43.645159+00:00"
   },
   {
    "calibration_type": "phase_baseline",
