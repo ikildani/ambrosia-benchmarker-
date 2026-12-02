@@ -19,7 +19,7 @@
  *                      same brand (四川科伦药业 / 广西科伦制药 / 湖南科伦制药 on kelun.com). A domain
  *                      alone is not enough: it also reaches CROs and the foreign licensors whose
  *                      China trials a licensee runs.
- *   brand_parent       (206) the row's name starts with a house brand that only one listed group
+ *   brand_parent       (207) the row's name starts with a house brand that only one listed group
  *                      uses ("Janssen Vaccines & Prevention B.V." -> Johnson & Johnson, "GlaxoSmithKline
  *                      Biologicals" -> GSK, 远大医药（中国） -> Grand Pharma); BRAND_PARENTS is a curated
  *                      table, each parent pinned by its exchange listing, never a fuzzy name.

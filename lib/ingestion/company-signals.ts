@@ -78,7 +78,7 @@ export type CompanySignalsMode =
   | 'enrich' | 'deal_signals' | 'listings' | 'edgar_index' | 'nih_grants'
   // 201: SEC Form D quarterly data sets
   | 'form_d_datasets'
-  // 206: UK Companies House SH01 (no-op without COMPANIES_HOUSE_API_KEY); listing dates from primary records
+  // 207: UK Companies House SH01 (no-op without COMPANIES_HOUSE_API_KEY); listing dates from primary records
   | 'companies_house' | 'listing_dates';
 export const COMPANY_SIGNAL_MODES: readonly CompanySignalsMode[] = [
   'financials', 'hkex', 'hkex_match', 'hkex_announcements', 'form_d',
@@ -106,7 +106,7 @@ export const LISTINGS_REFRESH_DAYS = 7;
 /**
  * Which slow source an 'enrich' run takes after the deal signals: the weekly exchange-list
  * refresh when due; else the 18:00 run takes NIH grants and the 06:00 run the EDGAR filer index
- * while never-checked companies remain (NIH otherwise). With a Companies House key (206), the
+ * while never-checked companies remain (NIH otherwise). With a Companies House key (207), the
  * 18:00 run on even days takes Companies House instead of NIH. The Sunday 06:00 run fills listing
  * dates of undated listings (listing-dates.ts) instead of the EDGAR index.
  */

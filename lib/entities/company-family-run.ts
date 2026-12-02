@@ -2,7 +2,7 @@
  * Corporate families — the job (migration 193; rules in ./company-family.ts).
  *
  * 1. name_parent: rows whose name declares a parent, resolved with resolveCompany.
- * 1b. brand_parent (206): rows whose name starts with a listed group's house brand (BRAND_PARENTS),
+ * 1b. brand_parent (207): rows whose name starts with a listed group's house brand (BRAND_PARENTS),
  *    the parent pinned by its company_listings row.
  * 2. acquisition_codes: radar_company_code_pairs() pairs with a company acquisition between them.
  * 3. email_domain: radar_company_domain_members() clusters; Chinese-name rows sharing a brand.
@@ -260,7 +260,7 @@ export async function runCompanyFamilies(db: Db, opts: FamilyRunOptions = {}): P
     result.errors.push(e instanceof Error ? e.message : String(e));
   }
 
-  // 1b. brand_parent (206)
+  // 1b. brand_parent (207)
   try {
     proposals.push(...await brandProposals(db));
   } catch (e) {

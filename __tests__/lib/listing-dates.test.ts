@@ -1,7 +1,7 @@
 import { excelDate, first8a12b, ipoFrom8a12b, listingCik, parseHkexNlr } from '@/lib/ingestion/listing-dates';
 import { readXlsRows } from '@/lib/ingestion/xls';
 
-describe('listing dates (206)', () => {
+describe('listing dates (207)', () => {
   it('reads Excel serial days and dd/mm/yy text', () => {
     expect(excelDate('45296')).toBe('2024-01-05');
     expect(excelDate(43104)).toBe('2018-01-04');

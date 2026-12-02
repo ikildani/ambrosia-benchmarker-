@@ -178,7 +178,7 @@ describe('model adjudication', () => {
   });
 });
 
-describe('brand_parent (206)', () => {
+describe('brand_parent (207)', () => {
   it.each([
     ['Janssen Vaccines & Prevention B.V.', 'JNJ'],
     ['GlaxoSmithKline Biologicals SA', 'GSK'],

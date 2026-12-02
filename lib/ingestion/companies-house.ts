@@ -1,6 +1,6 @@
 /**
  * UK Companies House: share allotments (SH01) of UK feed companies -> company_financing_events
- * (Search & Evaluation company signals, migration 206).
+ * (Search & Evaluation company signals, migration 207).
  *
  * A UK private biotech raising equity must file form SH01 ("Return of allotment of shares") within a
  * month of the allotment; the filing history is public through the Companies House REST API (free,

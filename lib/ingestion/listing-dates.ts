@@ -1,5 +1,5 @@
 /**
- * Listing dates for company_listings rows whose exchange list states none (migration 206).
+ * Listing dates for company_listings rows whose exchange list states none (migration 207).
  *
  * SSE, SZSE, TWSE and TPEx lists carry the listing date (listings.ts). For the rest, each date comes
  * from the exchange's or regulator's own primary record, never inferred:

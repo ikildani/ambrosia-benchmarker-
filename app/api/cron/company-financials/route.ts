@@ -19,12 +19,12 @@
  *                       ?sources=SSE,SZSE limits the lists.
  *   edgar_index         (198) EDGAR CIK lookup file -> health-care filers -> listings, CIKs, Form D
  *                       (lib/ingestion/edgar-filers.ts).
- *   nih_grants          (198, 206) NIH RePORTER awards to companies (SBIR/STTR, contracts, research
+ *   nih_grants          (198, 207) NIH RePORTER awards to companies (SBIR/STTR, contracts, research
  *                       grants to for-profits; foreign companies in their own country) -> company_grants
  *                       (lib/ingestion/nih-grants.ts), FY 1985 onward on cursor nih_grants_v2.
- *   companies_house     (206) UK Companies House SH01 share allotments -> company_financing_events
+ *   companies_house     (207) UK Companies House SH01 share allotments -> company_financing_events
  *                       (lib/ingestion/companies-house.ts); a logged no-op until COMPANIES_HOUSE_API_KEY is set.
- *   listing_dates       (206) company_listings.listed_at for undated listings from HKEX New Listing Reports,
+ *   listing_dates       (207) company_listings.listed_at for undated listings from HKEX New Listing Reports,
  *                       SEC Form 8-A12B and the ASX header (lib/ingestion/listing-dates.ts); Sunday enrich.
  *   enrich              (198) deal_signals, then listings when a week old, else EDGAR index (06:00)
  *                       or NIH grants (18:00).

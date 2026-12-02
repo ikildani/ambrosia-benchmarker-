@@ -1,12 +1,12 @@
 /**
- * NIH awards to companies (Search & Evaluation company signals, company_grants; migrations 198, 206).
+ * NIH awards to companies (Search & Evaluation company signals, company_grants; migrations 198, 207).
  *
  * NIH RePORTER publishes every award with the organization's legal name, type, state/country,
  * amount and notice date (free API, no key, ~1 request/second). Small private biotechs rarely file
  * anything else, so for them an award is often the only primary-source funding evidence.
  *
  *   198  SBIR (R43/R44, U43/U44, SB1) and STTR (R41/R42) awards, FY 2008 onward.
- *   206  every award to a "Domestic For-Profits" organization (SBIR/STTR, R&D contracts N01/N43/N44
+ *   207  every award to a "Domestic For-Profits" organization (SBIR/STTR, R&D contracts N01/N43/N44
  *        /75N, cooperative agreements, research grants), plus awards to organizations in the main
  *        non-US biotech countries (RePORTER gives foreign organizations no type, so a foreign award
  *        is matched only to a company row whose country agrees), FY 1985 onward.
@@ -31,7 +31,7 @@ export const NIH_REPORTER_SEARCH_URL = 'https://api.reporter.nih.gov/v2/projects
 export const NIH_SBIR_ACTIVITY_CODES = ['R41', 'R42', 'R43', 'R44', 'U43', 'U44', 'SB1'] as const;
 const STTR_CODES = new Set(['R41', 'R42']);
 export const NIH_FIRST_FISCAL_YEAR = 1985;
-/** v2 (206): the 198 cursor finished FY 2008+ SBIR only; v2 re-walks from 1985 with every award type. */
+/** v2 (207): the 198 cursor finished FY 2008+ SBIR only; v2 re-walks from 1985 with every award type. */
 export const NIH_GRANTS_CURSOR = 'nih_grants_v2';
 export const NIH_FOR_PROFIT_TYPE = 'Domestic For-Profits';
 /** RePORTER org_country names of the non-US countries queried, with their ISO codes. */

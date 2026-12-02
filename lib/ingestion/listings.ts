@@ -726,7 +726,7 @@ export async function runListings(supabase: SupabaseClient, opts: { dryRun?: boo
   if (opts.dryRun) return r;
 
   // A list without listing dates must not blank a date filled from another primary record
-  // (listing-dates.ts, 206): rows without a date are upserted without the listed_at column.
+  // (listing-dates.ts, 207): rows without a date are upserted without the listed_at column.
   const all = matches.map(m => listingRow(m, now));
   const dated = all.filter(x => x.listed_at);
   const undated = all.filter(x => !x.listed_at).map(({ listed_at: _omit, ...rest }) => rest);

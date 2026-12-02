@@ -97,7 +97,7 @@ describe('listing parsers', () => {
   });
 });
 
-describe('matchListings 206 guards', () => {
+describe('matchListings 207 guards', () => {
   it('drops a stored CIK whose SEC name disagrees, and takes a share line of the stored ticker exchange', () => {
     const entries = [
       entry({ exchange: 'NYSE', ticker: 'ROG', nameEn: 'ROGERS CORP', cik: '84748' }),
@@ -115,7 +115,7 @@ describe('matchListings 206 guards', () => {
   });
 });
 
-describe('Companies House (206)', () => {
+describe('Companies House (207)', () => {
   it('is a no-op without a key', async () => {
     const r = await runCompaniesHouse({} as never, { env: {} as NodeJS.ProcessEnv });
     expect(r.skipped).toMatch(/COMPANIES_HOUSE_API_KEY/);
@@ -214,7 +214,7 @@ describe('NIH SBIR/STTR matching', () => {
     expect(r.rows[0]).toMatchObject({ awarded_at: '2024-05-01', source_url: 'https://reporter.nih.gov/project-details/1', org_name: 'VIDASYM, INC.' });
   });
 
-  it('206: classifies programs and matches contracts / research awards, foreign awards only in-country', () => {
+  it('207: classifies programs and matches contracts / research awards, foreign awards only in-country', () => {
     expect(nihProgram({ activity_code: 'N01', project_num: 'N01AI60012-3-0-1' })).toBe('nih_contract');
     expect(nihProgram({ activity_code: 'N44' })).toBe('nih_contract');
     expect(nihProgram({ activity_code: 'R01' })).toBe('nih_research');
@@ -326,7 +326,7 @@ describe('cron rotation', () => {
     expect(modeForHour(0)).toBe('financials');
   });
 
-  it('enrich step: Companies House on even evenings once a key is set (206)', () => {
+  it('enrich step: Companies House on even evenings once a key is set (207)', () => {
     const even = new Date('2026-11-24T18:20:00Z');
     const odd = new Date('2026-11-25T18:20:00Z');
     const st = { listingsRunAt: '2026-11-23T06:20:00Z', edgarPending: 0, companiesHouseKey: true };

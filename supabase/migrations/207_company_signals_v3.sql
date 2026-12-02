@@ -1,4 +1,4 @@
--- 206: company signals v3 (Search & Evaluation metric company_signal_coverage).
+-- 207: company signals v3 (Search & Evaluation metric company_signal_coverage).
 --
 -- Dec 1 2026: 3,880 of 10,685 feed companies (36.3%) covered. Three changes, each a real signal or a
 -- definition bug, none a relabeling:
@@ -25,7 +25,7 @@ ALTER TABLE public.company_grants ADD CONSTRAINT company_grants_program_check
   CHECK (program IN ('nih_sbir', 'nih_sttr', 'nih_contract', 'nih_research'));
 
 COMMENT ON TABLE public.company_grants IS
-  'Non-dilutive grants and contracts to the company (migrations 198, 206): NIH awards from NIH RePORTER, one row per award (appl_id). program nih_sbir / nih_sttr (small-business awards), nih_contract (R&D contracts), nih_research (research grants and cooperative agreements to for-profit organizations, or to a non-US company matched in its own country). awarded_at = award notice date (else project start, else 1 Oct of the fiscal year) so point-in-time features key on it. Kept out of company_financing_events on purpose: the 189 financing features count every non-amendment event as a raise.';
+  'Non-dilutive grants and contracts to the company (migrations 198, 207): NIH awards from NIH RePORTER, one row per award (appl_id). program nih_sbir / nih_sttr (small-business awards), nih_contract (R&D contracts), nih_research (research grants and cooperative agreements to for-profit organizations, or to a non-US company matched in its own country). awarded_at = award notice date (else project start, else 1 Oct of the fiscal year) so point-in-time features key on it. Kept out of company_financing_events on purpose: the 189 financing features count every non-amendment event as a raise.';
 
 -- 2. brand_parent relations ──────────────────────────────────────────────────
 ALTER TABLE public.company_relations DROP CONSTRAINT IF EXISTS company_relations_source_check;
@@ -56,7 +56,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION public.company_signal_covered(uuid) IS
-  'Scorecard company_signal_coverage definition (migrations 198, 206): own row in company_financials / company_listings / company_financing_events / company_grants / company_intent_signals, or a top member of its corporate family (the family root, or a member that is nobody''s accepted subsidiary) with financials or a live listing. Financing, grants and intent never roll down; a listed subsidiary never covers its parent.';
+  'Scorecard company_signal_coverage definition (migrations 198, 207): own row in company_financials / company_listings / company_financing_events / company_grants / company_intent_signals, or a top member of its corporate family (the family root, or a member that is nobody''s accepted subsidiary) with financials or a live listing. Financing, grants and intent never roll down; a listed subsidiary never covers its parent.';
 
 -- 4. Companies House share allotments ────────────────────────────────────────
 -- lib/ingestion/companies-house.ts (no-op until COMPANIES_HOUSE_API_KEY is set): one event per SH01
