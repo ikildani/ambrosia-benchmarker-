@@ -13,12 +13,15 @@
  *   TSX/TSXV   tsx.com company directory JSON
  *   Euronext   live.euronext.com equities CSV (all Euronext venues incl. Oslo)
  *   SIX        six-group.com equity issuers CSV
+ *   FWB        (209) Deutsche Börse "Listed Companies Frankfurt Stock Exchange" xlsx (Prime / General
+ *              Standard, Scale, Basic Board: ISIN, trading symbol, name, country)
  *   SEC        company_tickers_exchange.json, joined on companies.cik only (name resolution of
  *              US filers is resolveCiks' job in company-financials.ts)
  *
  * Resolution (pure, matchListings): companies.ticker with an exchange suffix confirmed by name
  * agreement (95); CIK (98); exact Chinese full-name key (92); exact English or local-script key
- * (90); website registrable domain from a trusted website source (85). A key shared by several
+ * (90; a five-character key only when the company's country is the issuer's country, 209); website
+ * registrable domain from a trusted website source (85). A key shared by several
  * issuers of one exchange, or one issuer claimed by more than three unrelated company rows, is
  * dropped as ambiguous. Nothing below 85 is written.
  *
@@ -32,6 +35,7 @@ import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import { secGetJson, stripCik } from './company-financials';
 import { decodeHtmlEntities } from './company-signals';
 import { secNameMatches } from './sec-name-match';
+import { ctgovCountryToIso } from './ctgov-sweep';
 import {
   SIGNAL_USER_AGENT, TRUSTED_WEBSITE_SOURCES, cjkKey, companyKeys, hasCjk, isDistinctiveCjkKey, isDistinctiveKey,
   loadMatchSubjects, nameAgreement, nameKey, urlDomain, type MatchSubject,
@@ -39,7 +43,7 @@ import {
 
 export type ListingExchange =
   | 'SSE' | 'SZSE' | 'BSE_CN' | 'HKEX' | 'JPX' | 'KRX' | 'TWSE' | 'TPEX' | 'ASX' | 'TSX' | 'TSXV'
-  | 'EURONEXT' | 'SIX' | 'NASDAQ' | 'NYSE' | 'NYSE_AMERICAN' | 'CBOE' | 'OTC';
+  | 'EURONEXT' | 'SIX' | 'FWB' | 'NASDAQ' | 'NYSE' | 'NYSE_AMERICAN' | 'CBOE' | 'OTC';
 
 export type ListingMatchMethod = 'cik' | 'ticker' | 'exact_name_en' | 'exact_name_cn' | 'exact_name_local' | 'website_domain';
 
@@ -57,6 +61,8 @@ export interface ListingEntry {
   sourceUrl: string;
   /** Source-specific identifiers carried into company_listings.metadata (DART corp_code). */
   extra?: Record<string, unknown>;
+  /** Issuer's country (ISO 3166 alpha-2) when the list states it; else the exchange's home country applies. */
+  country?: string | null;
 }
 
 export const LISTING_SOURCES = {
@@ -71,6 +77,7 @@ export const LISTING_SOURCES = {
   TSXV: 'https://www.tsx.com/json/company-directory/search/tsxv/%5E*',
   EURONEXT: 'https://live.euronext.com/en/pd_es/data/stocks/download?mics=dm_all_stock&display_datapoints=dp_stocks&display_filters=df_stocks',
   SIX: 'https://www.six-group.com/sheldon/equity_issuers/v1/equity_issuers.csv',
+  FWB: 'https://www.cashmarket.deutsche-boerse.com/resource/blob/67858/c0cedb209ed3143463ce6675b641225b/data/Listed-companies.xlsx',
   SEC: 'https://www.sec.gov/files/company_tickers_exchange.json',
 } as const;
 
@@ -131,9 +138,14 @@ export function parseCsv(text: string, delimiter = ','): string[][] {
 
 /** First worksheet of an xlsx as rows of strings (shared + inline strings). */
 export function readXlsxRows(buf: Uint8Array): string[][] {
-  const files = unzipSync(buf, { filter: f => f.name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet1\.xml$/.test(f.name) });
-  const sheet = files['xl/worksheets/sheet1.xml'];
-  if (!sheet) throw new Error('xlsx: sheet1.xml missing');
+  const sheets = readXlsxSheets(buf, 1);
+  if (!sheets.length) throw new Error('xlsx: sheet1.xml missing');
+  return sheets[0];
+}
+
+/** Worksheets sheet1..sheetN of an xlsx (all when max is omitted), each as rows of strings. */
+export function readXlsxSheets(buf: Uint8Array, max = 50): string[][][] {
+  const files = unzipSync(buf, { filter: f => f.name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(f.name) });
   const shared: string[] = [];
   const ss = files['xl/sharedStrings.xml'];
   if (ss) {
@@ -142,8 +154,13 @@ export function readXlsxRows(buf: Uint8Array): string[][] {
       shared.push(decodeHtmlEntities([...si[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(t => t[1]).join('')));
     }
   }
+  const sheets: string[][][] = [];
+  for (let n = 1; n <= max && files[`xl/worksheets/sheet${n}.xml`]; n++) sheets.push(sheetRows(strFromU8(files[`xl/worksheets/sheet${n}.xml`]), shared));
+  return sheets;
+}
+
+function sheetRows(xml: string, shared: string[]): string[][] {
   const out: string[][] = [];
-  const xml = strFromU8(sheet);
   for (const r of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
     const cells: string[] = [];
     for (const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -278,6 +295,50 @@ export function parseSixCsv(text: string): ListingEntry[] {
   }));
 }
 
+/**
+ * Deutsche Börse share names carry the share line: "BAYER AG NA O.N." (registered, no par value),
+ * "EVOTEC SE  INH O.N.", "AD PEPPER MEDIA   EO 0,05", "FRESENIUS SE+CO.KGAA O.N.". Strip it.
+ */
+export function cleanFwbName(raw: string): string {
+  let s = raw
+    // nominal value: "EO 0,05", "EO -,01", "PROPERT.EO-,10", "INH.SF 1"
+    .replace(/[\s.]+(?:EO|EUR|DL|SF|DK|SK|NK|LS|CHF|USD|NOK|SEK)\s*-?[\d,.]+.*$/i, '')
+    // share line: "NA O.N.", "INH O.N.", "ST.A.O.N.", "VZO O.N", "O.N."
+    .replace(/(?:\s+(?:NA|INH|VZO|ST|VNA|NAM|VZ)\b\.?)*\s*(?:\bST\.?\s?A\.?\s?)?\bO\.\s?N\b\.?.*$/i, '');
+  // trailing share-line words: "NA", "INH.", "NA ON", "INH.ON", "VINK.NA."
+  for (let prev = ''; prev !== s;) {
+    prev = s;
+    s = s.replace(/[\s.]+(?:VINK\.?\s?NA|NA|INH|ON|VZO|VNA)\.?$/i, '');
+  }
+  return s.replace(/\+\s*CO\.?\s*/gi, ' & CO. ').replace(/\s+/g, ' ').trim();
+}
+
+/** Deutsche Börse listed-companies workbook: per segment sheet, ISIN | Trading Symbol | Company | Sector | Subsector | Country | … */
+export function parseFwbSheets(sheets: string[][][]): ListingEntry[] {
+  const out: ListingEntry[] = [];
+  const seen = new Set<string>();
+  for (const rows of sheets) {
+    const iHeader = rows.findIndex(r => r[0] === 'ISIN' && r.includes('Company'));
+    if (iHeader < 0) continue;
+    const h = rows[iHeader];
+    const iSym = h.indexOf('Trading Symbol'), iName = h.indexOf('Company'), iCountry = h.indexOf('Country'), iSector = h.indexOf('Sector');
+    const segment = (rows.slice(0, iHeader).flat().find(c => /^Companies in /i.test(c)) ?? '').replace(/^Companies in\s*/i, '').trim() || null;
+    for (const r of rows.slice(iHeader + 1)) {
+      if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(r[0] ?? '') || !r[iSym] || !r[iName]) continue;
+      const ticker = r[iSym].trim();
+      if (seen.has(ticker)) continue;
+      seen.add(ticker);
+      out.push({
+        exchange: 'FWB', market: segment, ticker, nameEn: cleanFwbName(r[iName]), nameLocal: null,
+        listedAt: null, website: null, shares: null, cik: null, sourceUrl: LISTING_SOURCES.FWB,
+        country: iCountry >= 0 ? ctgovCountryToIso(r[iCountry]) : null,
+        extra: { isin: r[0], sector: iSector >= 0 ? blankToNull(r[iSector]) : null },
+      });
+    }
+  }
+  return out;
+}
+
 const SEC_EXCHANGES: Record<string, ListingExchange> = { Nasdaq: 'NASDAQ', NYSE: 'NYSE', 'NYSE American': 'NYSE_AMERICAN', NYSEAMERICAN: 'NYSE_AMERICAN', CBOE: 'CBOE', OTC: 'OTC' };
 
 export function parseSecTickersExchange(json: unknown): ListingEntry[] {
@@ -304,7 +365,7 @@ export function parseTickerSuffix(raw: string | null | undefined): { exchange: L
   const code = m[1].toUpperCase();
   const map: Record<string, ListingExchange> = {
     SZ: 'SZSE', SS: 'SSE', SH: 'SSE', T: 'JPX', AX: 'ASX', TO: 'TSX', V: 'TSXV', KS: 'KRX', KQ: 'KRX', TW: 'TWSE', TWO: 'TPEX',
-    PA: 'EURONEXT', AS: 'EURONEXT', BR: 'EURONEXT', LS: 'EURONEXT', OL: 'EURONEXT', MI: 'EURONEXT', IR: 'EURONEXT', SW: 'SIX',
+    DE: 'FWB', F: 'FWB', PA: 'EURONEXT', AS: 'EURONEXT', BR: 'EURONEXT', LS: 'EURONEXT', OL: 'EURONEXT', MI: 'EURONEXT', IR: 'EURONEXT', SW: 'SIX',
   };
   const exchange = map[m[2].toUpperCase()];
   return exchange ? { exchange, code } : null;
@@ -380,8 +441,19 @@ function entryLabel(e: ListingEntry): string {
   return [e.nameLocal, e.nameEn].filter(Boolean).join(' / ');
 }
 
+/** Home country of a single-country exchange (Euronext spans several: none). */
+export const EXCHANGE_COUNTRY: Partial<Record<ListingExchange, string>> = {
+  SSE: 'CN', SZSE: 'CN', BSE_CN: 'CN', HKEX: 'HK', JPX: 'JP', KRX: 'KR', TWSE: 'TW', TPEX: 'TW', ASX: 'AU', TSX: 'CA', TSXV: 'CA', SIX: 'CH', FWB: 'DE',
+};
+
+export function entryCountry(e: ListingEntry): string | null {
+  return e.country ?? EXCHANGE_COUNTRY[e.exchange] ?? null;
+}
+
 interface Index {
   en: Map<string, ListingEntry[]>;
+  /** Five-character English keys ("bayer", "eisai", "anges"): matched only when the countries agree. */
+  short: Map<string, ListingEntry[]>;
   cjk: Map<string, ListingEntry[]>;
   domain: Map<string, ListingEntry[]>;
   ticker: Map<string, ListingEntry>;
@@ -395,12 +467,16 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
 }
 
 export function buildListingIndex(entries: ListingEntry[]): Index {
-  const idx: Index = { en: new Map(), cjk: new Map(), domain: new Map(), ticker: new Map(), cik: new Map(), byExchange: new Map() };
+  const idx: Index = { en: new Map(), short: new Map(), cjk: new Map(), domain: new Map(), ticker: new Map(), cik: new Map(), byExchange: new Map() };
   for (const e of entries) {
     if (e.cik) { push(idx.cik, e.cik, e); continue; }
     idx.ticker.set(issuerId(e), e);
     push(idx.byExchange, e.exchange, e);
-    if (e.nameEn) { const k = nameKey(e.nameEn); if (isDistinctiveKey(k, 6)) push(idx.en, k, e); }
+    if (e.nameEn) {
+      const k = nameKey(e.nameEn);
+      if (isDistinctiveKey(k, 6)) push(idx.en, k, e);
+      else if (k.length === 5 && !k.includes(' ') && isDistinctiveKey(k, 5) && entryCountry(e)) push(idx.short, k, e);
+    }
     if (e.nameLocal && hasCjk(e.nameLocal)) { const k = cjkKey(e.nameLocal); if (isDistinctiveCjkKey(k)) push(idx.cjk, k, e); }
     const d = urlDomain(e.website);
     if (d) push(idx.domain, d, e);
@@ -482,6 +558,15 @@ export function matchListings(subjects: MatchSubject[], entries: ListingEntry[])
     }
     for (const k of keys.en) for (const e of unambiguous(idx.en.get(k))) {
       offer(e, 'exact_name_en', `${e.exchange} ${e.ticker} listed name "${e.nameEn}" = company name`);
+    }
+    // A five-letter name is too common to match on its own: the company's stored country must be the
+    // issuer's country, and the key must name one issuer across every list.
+    const country = ctgovCountryToIso(s.country);
+    if (country) for (const k of keys.en) {
+      const list = idx.short.get(k);
+      if (!list || new Set(list.map(issuerId)).size !== 1) continue;
+      const e = list[0];
+      if (entryCountry(e) === country) offer(e, 'exact_name_en', `${e.exchange} ${e.ticker} listed name "${e.nameEn}" = company name (five-letter key; country ${country} agrees)`);
     }
     if (s.website_url && s.website_source && TRUSTED_WEBSITE_SOURCES.has(s.website_source)) {
       const d = urlDomain(s.website_url);
@@ -652,6 +737,7 @@ export async function fetchListingSource(key: ListingSourceKey): Promise<Listing
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'args%5BinitialLetter%5D=&iDisplayLength=20000&iDisplayStart=0',
     })).text());
+    case 'FWB': return parseFwbSheets(readXlsxSheets(new Uint8Array(await (await getOk(LISTING_SOURCES.FWB)).arrayBuffer())));
     case 'SIX': return parseSixCsv(new TextDecoder('windows-1252').decode(await (await getOk(LISTING_SOURCES.SIX)).arrayBuffer()));
     case 'SEC': {
       const json = await secGetJson<unknown>(LISTING_SOURCES.SEC, 60_000);
@@ -663,7 +749,7 @@ export async function fetchListingSource(key: ListingSourceKey): Promise<Listing
 
 /** Minimum entries a list must yield before its stale rows may be deleted (guards a half-broken fetch). */
 export const MIN_LIST_SIZE: Record<ListingSourceKey, number> = {
-  SSE: 1500, SZSE: 2000, JPX: 3000, KRX: 2000, TWSE: 800, TPEX: 600, ASX: 1500, TSX: 1000, TSXV: 1000, EURONEXT: 1000, SIX: 150, SEC: 5000,
+  SSE: 1500, SZSE: 2000, JPX: 3000, KRX: 2000, TWSE: 800, TPEX: 600, ASX: 1500, TSX: 1000, TSXV: 1000, EURONEXT: 1000, SIX: 150, FWB: 300, SEC: 5000,
 };
 
 // ═══════════════════════════════════════════════════════════════════════

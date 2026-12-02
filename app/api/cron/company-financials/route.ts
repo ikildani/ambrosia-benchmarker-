@@ -26,6 +26,13 @@
  *                       (lib/ingestion/companies-house.ts); a logged no-op until COMPANIES_HOUSE_API_KEY is set.
  *   listing_dates       (207) company_listings.listed_at for undated listings from HKEX New Listing Reports,
  *                       SEC Form 8-A12B and the ASX header (lib/ingestion/listing-dates.ts); Sunday enrich.
+ *   bodacc              (209) French capital increases from the BODACC (DILA open data) -> company_financing_events
+ *                       (lib/ingestion/bodacc.ts), 150 French feed companies per run on cursor bodacc;
+ *                       Wednesday and Saturday 06:00 enrich.
+ *   pr_financing        (209) the issuer's own financing rounds in stored PR Newswire / GlobeNewswire /
+ *                       Business Wire releases -> company_financing_events (lib/ingestion/press-release-financing.ts).
+ *                       Also runs inside every deal_signals step over the last 30 days. ?days= (default
+ *                       30; 0 = every stored release).
  *   enrich              (198) deal_signals, then listings when a week old, else EDGAR index (06:00)
  *                       or NIH grants (18:00).
  *   form_d_datasets     (201) SEC Form D quarterly data sets -> Form D financings for feed companies
@@ -51,6 +58,8 @@ import { runEdgarFilers } from '@/lib/ingestion/edgar-filers';
 import { runNihGrants } from '@/lib/ingestion/nih-grants';
 import { companiesHouseKey, runCompaniesHouse } from '@/lib/ingestion/companies-house';
 import { runListingDates } from '@/lib/ingestion/listing-dates';
+import { runBodacc } from '@/lib/ingestion/bodacc';
+import { runPressReleaseFinancing } from '@/lib/ingestion/press-release-financing';
 import { readSyncCursor, writeSyncCursor } from '@/lib/radar/sync-cursor';
 import { hkexMatchDue, readHkexCursorState, runHkexAnnouncements, runHkexListingMatch } from '@/lib/ingestion/hkex-signals';
 import { runFormD } from '@/lib/ingestion/form-d';
@@ -98,7 +107,7 @@ export async function GET(request: NextRequest) {
   try {
     if (mode === 'financials') return await financials(supabase, limit, params.get('resolve_ciks') === 'true', startedAt);
     if (mode === 'form_d_datasets') return await formDDatasets(supabase, dryRun, startedAt);
-    if (V2_MODES.has(mode)) return await signalsV2(supabase, mode as V2Mode, { limit, dryRun, startedAt, sources: params.get('sources') });
+    if (V2_MODES.has(mode)) return await signalsV2(supabase, mode as V2Mode, { limit, dryRun, startedAt, sources: params.get('sources'), days: params.get('days') == null ? null : Number.parseInt(params.get('days')!, 10) });
     return await companySignals(supabase, mode as Exclude<CompanySignalsMode, 'financials' | 'form_d_datasets' | V2Mode>, limit, dryRun, startedAt);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -114,14 +123,14 @@ export async function GET(request: NextRequest) {
   }
 }
 
-type V2Mode = 'enrich' | 'deal_signals' | 'listings' | 'edgar_index' | 'nih_grants' | 'companies_house' | 'listing_dates';
-const V2_MODES: ReadonlySet<string> = new Set(['enrich', 'deal_signals', 'listings', 'edgar_index', 'nih_grants', 'companies_house', 'listing_dates']);
+type V2Mode = 'enrich' | 'deal_signals' | 'listings' | 'edgar_index' | 'nih_grants' | 'companies_house' | 'listing_dates' | 'bodacc' | 'pr_financing';
+const V2_MODES: ReadonlySet<string> = new Set(['enrich', 'deal_signals', 'listings', 'edgar_index', 'nih_grants', 'companies_house', 'listing_dates', 'bodacc', 'pr_financing']);
 
 /** Company signals v2 (migration 198). Every step logs its own data_ingestion_log row. */
 async function signalsV2(
   supabase: ReturnType<typeof createServiceClient>,
   requested: V2Mode,
-  o: { limit: number | undefined; dryRun: boolean; startedAt: number; sources: string | null },
+  o: { limit: number | undefined; dryRun: boolean; startedAt: number; sources: string | null; days?: number | null },
 ) {
   const runType = o.dryRun ? 'manual' : 'scheduled';
   const out: Record<string, unknown> = { success: true, mode: requested, dry_run: o.dryRun };
@@ -155,10 +164,25 @@ async function signalsV2(
       errors, parameters: { stage: 'company_signals:deal_signals', dry_run: o.dryRun, deal, derived },
     });
     out.deal_signals = { deal, derived, errors };
-    if (requested === 'deal_signals') return NextResponse.json(out);
   }
 
-  let step: Exclude<V2Mode, 'enrich' | 'deal_signals'> = requested as Exclude<V2Mode, 'enrich' | 'deal_signals'>;
+  // 209: financing rounds in stored wire releases. Cheap (no fetching), so it rides every deal_signals step.
+  if (requested === 'enrich' || requested === 'deal_signals' || requested === 'pr_financing') {
+    const t0 = Date.now();
+    const asked = o.days != null && Number.isFinite(o.days) && o.days >= 0 ? o.days : 30;
+    const days = requested === 'pr_financing' && asked === 0 ? null : requested === 'pr_financing' ? asked : 30;
+    const r = await runPressReleaseFinancing(supabase, { dryRun: o.dryRun, sinceDays: days });
+    await logRadarRun(supabase, {
+      source: 'company_signals', startedAt: t0, runType,
+      status: deriveRunStatus({ errors: r.errors.length, processed: r.releases, produced: r.releases }),
+      fetched: r.releases, processed: r.classified, inserted: r.written, updated: r.matched, errors: r.errors,
+      parameters: { stage: 'company_signals:pr_financing', dry_run: o.dryRun, days, classified: r.classified, matched: r.matched, events: r.events },
+    });
+    out.pr_financing = { ...r, rows: undefined, unmatchedIssuers: r.unmatchedIssuers.slice(0, 20), errors: r.errors.slice(0, 10) };
+    if (requested === 'deal_signals' || requested === 'pr_financing') return NextResponse.json(out);
+  }
+
+  let step: Exclude<V2Mode, 'enrich' | 'deal_signals' | 'pr_financing'> = requested as Exclude<V2Mode, 'enrich' | 'deal_signals' | 'pr_financing'>;
   if (requested === 'enrich') {
     const cur = await readSyncCursor<{ lastRunAt?: string }>(supabase, LISTINGS_CURSOR);
     const pending = await supabase.rpc('company_signal_edgar_candidates', { p_limit: 1, p_recheck_days: 90 });
@@ -200,6 +224,15 @@ async function signalsV2(
       parameters: { stage: 'company_signals:listing_dates', dry_run: o.dryRun, candidates: r.candidates, filled: r.filled, timed_out: r.timedOut },
     });
     out.listing_dates = { ...r, errors: r.errors.slice(0, 10) };
+  } else if (step === 'bodacc') {
+    const r = await runBodacc(supabase, { dryRun: o.dryRun, limit: o.limit, timeBudgetMs: TIME_BUDGET_MS - (Date.now() - o.startedAt) - 20_000 });
+    await logRadarRun(supabase, {
+      source: 'company_signals', startedAt: t1, runType,
+      status: deriveRunStatus({ errors: r.errors.length, timedOut: r.timedOut, processed: r.checked, produced: r.checked }),
+      fetched: r.checked, processed: r.checked, inserted: r.written, updated: r.matched, errors: r.errors,
+      parameters: { stage: 'company_signals:bodacc', dry_run: o.dryRun, subjects: r.subjects, matched: r.matched, events: r.events, companies_with_events: r.companiesWithEvents, timed_out: r.timedOut },
+    });
+    out.bodacc = { ...r, rows: undefined, errors: r.errors.slice(0, 10) };
   } else if (step === 'companies_house') {
     const r = await runCompaniesHouse(supabase, { dryRun: o.dryRun, limit: o.limit, timeBudgetMs: TIME_BUDGET_MS - (Date.now() - o.startedAt) - 20_000 });
     await logRadarRun(supabase, {

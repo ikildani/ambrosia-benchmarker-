@@ -182,7 +182,11 @@ export async function loadBrandParents(db: Db): Promise<Map<string, { id: string
       // Primary name equal to the listed name, or any of its names carrying this brand ("Merck KGaA" with
       // the variation "Merck Group" must not become the parent of MSD rows through Merck & Co.'s listing).
       .filter(r => nameKeyLoose(r.companies.name) === nameKeyLoose(r.listed_name)
-        || [r.companies.name, ...(r.companies.name_variations ?? [])].some(n => brandParentFor(n)?.ticker === b.ticker))
+        || [r.companies.name, ...(r.companies.name_variations ?? [])].some(n => {
+          // Exchange and ticker: MRK is Merck & Co. on the NYSE and Merck KGaA in Frankfurt (209).
+          const own = brandParentFor(n);
+          return own?.exchange === b.exchange && own.ticker === b.ticker;
+        }))
       .sort((x, y) => Number(y.companies.family_id === y.companies.id) - Number(x.companies.family_id === x.companies.id)
         || (y.companies.pipeline_assets_count ?? 0) - (x.companies.pipeline_assets_count ?? 0));
     if (cands[0]) out.set(key, { id: cands[0].companies.id, name: cands[0].companies.name, family_id: cands[0].companies.family_id, listed_name: cands[0].listed_name });
