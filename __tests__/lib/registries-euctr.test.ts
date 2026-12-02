@@ -203,15 +203,21 @@ describe('EU CTR fetchPage', () => {
 
 describe('registry-sweep backlog plan', () => {
   const now = new Date('2026-12-01T02:00:00Z');
+  const walk = [{ registry: 'euctr', hours: [2, 6, 10, 14, 18, 22], rewalkDays: 90 }];
+  const planRegistryRunWalk = (h: number, st: Parameters<typeof planRegistryRun>[1], n: Date) => planRegistryRun(h, st, n, walk);
+
+  it('keeps the EU CTR walk paused (excluded, never dedicated) while affiliates resolve outside families', () => {
+    expect(planRegistryRun(2, {}, now)).toEqual({ dedicated: null, exclude: ['euctr'] });
+  });
 
   it('dedicates backlog hours to EU CTR until its first walk completes', () => {
-    expect(planRegistryRun(2, {}, now)).toEqual({ dedicated: 'euctr', exclude: ['euctr'] });
-    expect(planRegistryRun(4, {}, now)).toEqual({ dedicated: null, exclude: ['euctr'] });
-    expect(planRegistryRun(6, { euctr: { lastCompletedAt: null, cursor: '{"page":9,"total":44416}' } }, now).dedicated).toBe('euctr');
+    expect(planRegistryRunWalk(2, {}, now)).toEqual({ dedicated: 'euctr', exclude: ['euctr'] });
+    expect(planRegistryRunWalk(4, {}, now)).toEqual({ dedicated: null, exclude: ['euctr'] });
+    expect(planRegistryRunWalk(6, { euctr: { lastCompletedAt: null, cursor: '{"page":9,"total":44416}' } }, now).dedicated).toBe('euctr');
   });
 
   it('re-walks only every 90 days after completion', () => {
-    expect(planRegistryRun(2, { euctr: { lastCompletedAt: '2026-11-20T00:00:00Z', cursor: null } }, now).dedicated).toBeNull();
-    expect(planRegistryRun(2, { euctr: { lastCompletedAt: '2026-08-01T00:00:00Z', cursor: null } }, now).dedicated).toBe('euctr');
+    expect(planRegistryRunWalk(2, { euctr: { lastCompletedAt: '2026-11-20T00:00:00Z', cursor: null } }, now).dedicated).toBeNull();
+    expect(planRegistryRunWalk(2, { euctr: { lastCompletedAt: '2026-08-01T00:00:00Z', cursor: null } }, now).dedicated).toBe('euctr');
   });
 });
