@@ -78,4 +78,4 @@ ALTER TABLE public.company_listings
   ADD COLUMN IF NOT EXISTS listed_at_source     text CHECK (listed_at_source IS NULL OR listed_at_source IN ('exchange_list', 'hkex_new_listing_report', 'sec_8a12b', 'asx_company_header')),
   ADD COLUMN IF NOT EXISTS listed_at_source_url text CHECK (listed_at_source_url IS NULL OR listed_at_source_url ~ '^https://');
 COMMENT ON COLUMN public.company_listings.listed_at_source IS
-  'Where listed_at came from (206): exchange_list (the list itself: SSE, SZSE, TWSE, TPEx), hkex_new_listing_report, sec_8a12b (filing date of the first Form 8-A12B: the registration of the shares on a national exchange, days before trading), asx_company_header. NULL with a date = exchange_list rows written before 206.';
+  'Where listed_at came from (207): exchange_list (the list itself: SSE, SZSE, TWSE, TPEx), hkex_new_listing_report, sec_8a12b (filing date of the first Form 8-A12B: the registration of the shares on a national exchange, days before trading), asx_company_header. NULL with a date = exchange_list rows written before 207.';
