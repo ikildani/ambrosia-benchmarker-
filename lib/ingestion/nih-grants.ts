@@ -282,7 +282,7 @@ export async function runNihGrants(
     fetchYear?: (fy: number) => Promise<NihProject[]>;
     subjects?: MatchSubject[];
     onRows?: (rows: GrantRow[]) => void;
-    /** Write only these programs (before migration 206 widens the program check: SBIR/STTR only). */
+    /** Write only these programs (before migration 207 widens the program check: SBIR/STTR only). */
     programs?: ReadonlySet<NihProgram>;
   } = {},
 ): Promise<NihRunResult> {
