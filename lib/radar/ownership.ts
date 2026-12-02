@@ -92,10 +92,28 @@ export const COMPARATOR_NAME_RE = /^(comparators?\b|placebo\b|standard[- ]of[- ]
 /** "Daridorexant matching placebo", "Tablets matching VQ-101", "The placebo presentation is ..." (migration 197). */
 export const PLACEBO_TEXT_RE = /(matching placebo|placebo[- ]matching|placebo to match|matched placebo|^the placebo\b|placebo presentation|^(tablets?|capsules?|injections?|solution|vials?) matching\b)/i;
 
+/**
+ * Saline / sodium chloride / water-for-injection / isotonic / 5-10% dextrose vehicles (migration 203:
+ * "0.9% Sodium Chloride Injection BP", "Natriumklorid Fresenius Kabi", "sterile isotonic solution").
+ * Mirrors radar_is_vehicle_named(). Hypertonic saline is a treatment and does not match.
+ */
+export const VEHICLE_NAME_RES: readonly RegExp[] = [
+  /^\s*(sterile\s+|locally sourced\s+)?((normal|isotonic|physiologic(al)?|phosphate[- ]buffered|buffered)\s+)?(saline|sodium chloride|nacl|natriumklorid|natriumchlorid|cloruro de sodio|chlorure de sodium)\b/i,
+  /^\s*(sterile\s+|locally sourced\s+)?(0[.,]9\s*%|isotonic)\s*(\(?w\/v\)?\s*)?(sodium chloride|saline|nacl|natrium|solution)/i,
+  /^\s*(sterile\s+)?(isotonic|sterile)\s+(solution|saline|diluent|water)\b/i,
+  /^\s*(sterile\s+)?water for injections?\b/i,
+  /^\s*(dextrose|glucose)\s*,?\s*(5|10)\s*%/i,
+];
+
+export function isVehicleNamed(name: string | null | undefined): boolean {
+  const n = name ?? '';
+  return VEHICLE_NAME_RES.some(re => re.test(n));
+}
+
 /** Mirrors radar_is_comparator_named() without its placeholder-name branch. */
 export function isComparatorNamed(name: string | null | undefined): boolean {
   const n = name ?? '';
-  return COMPARATOR_NAME_RE.test(n) || PLACEBO_TEXT_RE.test(n);
+  return COMPARATOR_NAME_RE.test(n) || PLACEBO_TEXT_RE.test(n) || isVehicleNamed(n);
 }
 
 /**
@@ -114,6 +132,9 @@ export function codePrefixOf(name: string | null | undefined): string | null {
   m = /^([A-Za-z]{2,6})-[0-9]{2,4},[0-9]{3}$/.exec(name);
   return m ? m[1].toUpperCase() : null;
 }
+
+/** Drug-node confidence at which a later_sponsor finding outranks the candidate's own code series (migration 203). */
+export const LATER_SPONSOR_REGISTRY_MIN = 80;
 
 /** How many other originator programs a company needs in a code series before the series is trusted. */
 export const CODE_PREFIX_MIN_ORIGINATORS = 2;
@@ -151,7 +172,8 @@ export const CODE_PREFIX_MIN_ORIGINATORS = 2;
  *                        other company holds the drug
  *   designation_sponsor  (migration 197) sponsor of an FDA orphan designation, drug not held elsewhere
  *   sponsor_unknown_arm  (migration 197) sponsored trial, arm role unrecorded, own development code,
- *                        drug not held elsewhere
+ *                        drug not held elsewhere; (migration 203) also when no intervention matched the
+ *                        name, on a single-agent node with no foreign recorded originator
  *   no_arm_evidence      nothing matched
  * A reviewer's correction (manual_override) comes before every rule.
  */
@@ -192,7 +214,9 @@ export function deriveOwnership(input: OwnershipInput): OwnershipResult {
     rule = 'marketed_shared'; status = 'marketed_other';
   } else if (matched > 0 && experimental === 0 && comparator > 0) {
     rule = 'arm_comparator'; status = 'comparator_or_background';
-  } else if (input.laterSponsor && !seriesOwned) {
+  } else if (input.laterSponsor && (!seriesOwned || (drug?.confidence ?? 0) >= LATER_SPONSOR_REGISTRY_MIN)) {
+    // migration 203: on a registry-identity drug the earlier sponsor family beats the candidate's own
+    // series (a licensee renaming in-licensed drugs into it: Verdiva VRB-101 = Sciwind ecnoglutide).
     rule = 'later_sponsor'; status = 'unknown';
   } else if (experimental > 0) {
     rule = 'sponsor_default'; status = 'originator';
@@ -204,7 +228,14 @@ export function deriveOwnership(input: OwnershipInput): OwnershipResult {
     rule = 'pipeline_page_disclosure'; status = 'originator';
   } else if (input.assetOrigin === 'designation' && !shared) {
     rule = 'designation_sponsor'; status = 'originator';
-  } else if (unknownArms > 0 && experimental === 0 && comparator === 0 && hasDevelopmentCode(input.assetName) && !shared) {
+  } else if (
+    (unknownArms > 0
+      // migration 203: no intervention matched the name key ("ACI-7104.056 at Dose A"), on a single-agent
+      // node whose recorded originator, if any, is the holder's own family.
+      || (matched === 0 && !!drug && !input.drugIsCombination
+          && (!drug.originatorCompanyId || drug.originatorCompanyId === input.companyId || !!input.originatorInFamily)))
+    && experimental === 0 && comparator === 0 && hasDevelopmentCode(input.assetName) && !shared
+  ) {
     rule = 'sponsor_unknown_arm'; status = 'originator';
   } else {
     rule = 'no_arm_evidence'; status = 'unknown';

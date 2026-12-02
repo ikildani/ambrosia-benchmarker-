@@ -109,7 +109,7 @@ BEGIN
     -- Two large-pharma rows join only on a declared name or a person's decision, never on a
     -- model, domain or acquisition-record inference (one wrong edge would fuse two majors).
     AND NOT (r.source IN ('model', 'email_domain', 'acquisition_codes')
-             AND c1.company_type = 'large_pharma' AND c2.company_type = 'large_pharma');
+             AND coalesce(c1.company_type, '') = 'large_pharma' AND coalesce(c2.company_type, '') = 'large_pharma');  -- 193d / 203
   -- migration 199b: a merged-away row (companies.merged_into) still holds trials and clinical assets
   -- (2,478 assets on 464 such rows, Nov 25 2026) and joins its final survivor's family, so its
   -- programs group with the survivor's and the derivations treat it as the same owner.
@@ -155,7 +155,7 @@ BEGIN
   ORDER BY l.lab,
            (c.merged_into IS NULL) DESC,
            (coalesce(s.is_parent, false) AND NOT coalesce(s.is_child, false)) DESC,
-           (c.company_type = 'large_pharma') DESC,
+           (c.company_type = 'large_pharma') DESC NULLS LAST,  -- 193d / 203
            (c.name !~ '[㐀-鿿]') DESC,
            coalesce(c.pipeline_assets_count, 0) DESC,
            c.id;

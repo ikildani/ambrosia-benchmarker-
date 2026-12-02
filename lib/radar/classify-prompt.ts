@@ -86,7 +86,7 @@ export const INDICATION_SPECIFIC_MAX = 60;
 export const MOA_SHORT_MAX = 80;
 export const TARGET_MAX = 40;
 export const RATIONALE_MAX = 160;
-export const PROMPT_VERSION = 'classify-v1';
+export const PROMPT_VERSION = 'classify-v2';
 
 // ═══════════════════════════════════════════════════════════════════════
 // INPUT SHAPE (what the model sees per asset)
@@ -368,7 +368,7 @@ RULES
 4. Combination arms ("A + B", "in combination with"): classify the novel component named first in asset_name; the moa_short describes that component only.
 5. Prophylactic vaccines: therapeutic_area infectious_disease, indication_category vaccine, modality vaccine or mrna, target the pathogen antigen ("RSV F protein", "SARS-CoV-2 spike"), target_class antigen.
 6. Oncology cell therapies and cancer vaccines are oncology / solid_tumor or hematological, never "vaccine".
-7. Diagnostics, imaging agents, procedures, devices, dietary supplements, and behavioral interventions are not drugs: return every field null, target_class "unknown", confidence 0, evidence "asset_name".
+7. A named radiolabeled diagnostic or imaging agent ([18F]PSMA-1007, flurpiridaz F18, a 68Ga- or 99mTc-labeled ligand, a tau or amyloid PET tracer) IS an asset: therapeutic_area and indication by the disease it images, modality "radiopharm", target its binding target, moa_short such as "PET imaging agent targeting PSMA". Contrast media, diagnostic kits and assays, breath and skin tests, procedures, devices, dietary supplements, and behavioral interventions are not drugs: return every field null, target_class "unknown", confidence 0, evidence "asset_name".
 8. Output must be valid JSON matching the provided schema, with no prose outside it.`;
 }
 

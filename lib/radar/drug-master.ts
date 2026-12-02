@@ -769,12 +769,14 @@ async function getDrug(supabase: SupabaseClient, id: string): Promise<DrugMaster
 
 async function findDrugByExternalIds(
   supabase: SupabaseClient,
-  ids: { unii?: string | null; chemblId?: string | null; pubchemCid?: number | null },
+  ids: { unii?: string | null; chemblId?: string | null; pubchemCid?: number | null; ncitCode?: string | null },
 ): Promise<DrugMasterRow | null> {
   const ors: string[] = [];
   if (ids.unii) ors.push(`unii.eq.${ids.unii}`);
   if (ids.chemblId) ors.push(`chembl_id.eq.${ids.chemblId}`);
   if (ids.pubchemCid) ors.push(`pubchem_cid.eq.${ids.pubchemCid}`);
+  // Migration 203: an NCIt-only hit used to insert a new row each time (1,447 codes held 2+ rows).
+  if (ids.ncitCode && /^C\d+$/.test(ids.ncitCode)) ors.push(`ncit_code.eq.${ids.ncitCode}`);
   if (ors.length === 0) return null;
   const { data, error } = await supabase
     .from('drug_master')
@@ -820,7 +822,14 @@ async function insertDrug(supabase: SupabaseClient, row: Record<string, unknown>
 }
 
 async function updateDrug(supabase: SupabaseClient, id: string, patch: Record<string, unknown>): Promise<void> {
-  const { error } = await supabase.from('drug_master').update(patch).eq('id', id);
+  let { error } = await supabase.from('drug_master').update(patch).eq('id', id);
+  // Migration 203b: another row already holds this NCIt code (one row per code). Keep the rest of the
+  // patch; the two rows are folded by radar_merge_ncit_duplicates, not by a gap fill.
+  if (error && 'ncit_code' in patch && /idx_drug_master_ncit/.test(error.message)) {
+    const rest = { ...patch };
+    delete rest.ncit_code;
+    ({ error } = await supabase.from('drug_master').update(rest).eq('id', id));
+  }
   if (error) throw new Error(`drug_master update failed: ${error.message}`);
 }
 
@@ -1127,7 +1136,7 @@ async function drugFromHit(
 ): Promise<ResolveDrugResult> {
   const { supabase } = ctx;
   const via = hit.sources.join('+') as MatchedVia;
-  const existing = await findDrugByExternalIds(supabase, { unii: hit.unii, chemblId: hit.chemblId, pubchemCid: hit.pubchemCid });
+  const existing = await findDrugByExternalIds(supabase, { unii: hit.unii, chemblId: hit.chemblId, pubchemCid: hit.pubchemCid, ncitCode: hit.ncitCode });
   let drug: DrugMasterRow;
   if (existing) {
     await updateDrug(supabase, existing.id, fillPatch(existing, hit));
@@ -1171,7 +1180,7 @@ async function upgradeInternal(
     const hit = await lookupExternal(candidate, ctx.budget);
     const calls = ctx.budget.used - before;
     if (!hit) continue;
-    const canonical = await findDrugByExternalIds(ctx.supabase, { unii: hit.unii, chemblId: hit.chemblId, pubchemCid: hit.pubchemCid });
+    const canonical = await findDrugByExternalIds(ctx.supabase, { unii: hit.unii, chemblId: hit.chemblId, pubchemCid: hit.pubchemCid, ncitCode: hit.ncitCode });
     if (canonical && canonical.id !== internal.id) {
       await mergeInternalInto(ctx.supabase, internal.id, canonical.id);
       await updateDrug(ctx.supabase, canonical.id, fillPatch(canonical, hit));
@@ -2159,7 +2168,7 @@ async function runExternalPass(
         return;
       }
       stats.drugsChecked++;
-      const canonical = await findDrugByExternalIds(supabase, { unii: hit.unii, chemblId: hit.chemblId, pubchemCid: hit.pubchemCid });
+      const canonical = await findDrugByExternalIds(supabase, { unii: hit.unii, chemblId: hit.chemblId, pubchemCid: hit.pubchemCid, ncitCode: hit.ncitCode });
       let finalId = drug.id;
       let confidence = hit.confidence;
       if (canonical && canonical.id !== drug.id) {
