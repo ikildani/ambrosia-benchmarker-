@@ -61,9 +61,11 @@ describe('processPressCandidate free outcomes', () => {
 
 describe('runPressBacklogExtraction', () => {
   it('reads flagged, unprocessed, recent http rows and judges each', async () => {
+    // Stored text must pass the free stored-row screen (feed keywords + a life-science word).
+    const body = 'Exclusive license for an antibody in autoimmune disease, with upfront and milestone payments.';
     const rows = [
-      { source_url: 'https://example.com/a', source_id: null, headline: base.title, body_text: base.description, published_at: base.pubDate, feed: 'X', source: 'x' },
-      { source_url: 'https://example.com/b', source_id: 'b', headline: base.title, body_text: base.description, published_at: base.pubDate, feed: 'X', source: 'x' },
+      { source_url: 'https://example.com/a', source_id: null, headline: base.title, body_text: body, published_at: base.pubDate, feed: 'X', source: 'x' },
+      { source_url: 'https://example.com/b', source_id: 'b', headline: base.title, body_text: body, published_at: base.pubDate, feed: 'X', source: 'x' },
     ];
     const { client, calls } = fakeSupabase({ press_releases: { data: rows }, deals: { data: { id: 'd' } } });
     const out = await runPressBacklogExtraction(client, 'k', { dryRun: true });
@@ -71,6 +73,19 @@ describe('runPressBacklogExtraction', () => {
     const eqs = calls.filter(c => c.table === 'press_releases' && c.op === 'eq').map(c => c.args);
     expect(eqs).toEqual(expect.arrayContaining([['is_deal_announcement', true], ['processed', false]]));
     expect(calls.some(c => c.table === 'press_releases' && c.op === 'like' && c.args[1] === 'http%')).toBe(true);
+  });
+
+  it('screens stored text for free and records the reason; catch-up reaches back no further than Oct 10', async () => {
+    const rows = [
+      { source_url: 'https://example.com/hotel', source_id: null, headline: 'Hotel group signs partnership agreement', body_text: 'luxury rooms and dining', published_at: base.pubDate, feed: 'PR_Newswire_APAC', source: 'prnewswire' },
+    ];
+    const { client, calls } = fakeSupabase({ press_releases: { data: rows } });
+    const out = await runPressBacklogExtraction(client, 'k', { dryRun: false, since: '2026-01-01', spendSource: 'press-backlog' });
+    expect(out.candidates).toBe(0);
+    const upd = calls.find(c => c.table === 'press_releases' && c.op === 'update');
+    expect(upd?.args[0]).toMatchObject({ processed: true, processing_notes: 'stored screen: keyword' });
+    const gte = calls.find(c => c.table === 'press_releases' && c.op === 'gte');
+    expect(String(gte?.args[1])).toMatch(/^2026-10-10/);
   });
 
   it('a read failure returns cleanly with the error', async () => {

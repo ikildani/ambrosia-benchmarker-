@@ -35,6 +35,7 @@ import {
   extractUrlsFromText,
   isPressReleaseUrl,
 } from './deal-verifier';
+import { isPrimaryUrl, lookupPrimaryCandidates } from './primary-lookup';
 
 const PERPLEXITY_API = 'https://api.perplexity.ai/v1/responses';
 export const FLAG_FIXER_SOURCE = 'flag_fixer';
@@ -120,6 +121,21 @@ export type FixOutcome = OutcomeContext & (
  */
 export const MAX_FIX_ATTEMPTS = 3;
 
+/**
+ * Dec 2 2026: before this date the verbatim-evidence check failed faithful quotes (curly quotes,
+ * HTML entities, PDF line-wrap spaces; see evidenceKey). Attempts that failed only that check were
+ * the matcher's fault, not the deal's, so they do not count toward MAX_FIX_ATTEMPTS.
+ */
+export const EVIDENCE_MATCHER_FIXED_AT = '2026-12-03T00:00:00Z';
+const LEGACY_MATCHER_FAILURE = /was not supported by the document text/;
+
+export interface AttemptRow { action_taken: string | null; created_at: string | null }
+
+/** Prior fixer attempts that count toward MAX_FIX_ATTEMPTS. Pure; unit-tested. */
+export function countedAttempts(rows: AttemptRow[], fixedAt = EVIDENCE_MATCHER_FIXED_AT): number {
+  return rows.filter(r => !(r.created_at && r.created_at < fixedAt && LEGACY_MATCHER_FAILURE.test(r.action_taken ?? ''))).length;
+}
+
 export interface FlagFixResult {
   attempted: number;
   fixed: number;
@@ -165,32 +181,73 @@ export function primaryCandidates(urls: string[], parties: { licensor?: string |
   return scored.sort((a, b) => a.rank - b.rank).map(s => s.url);
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"',
+  ndash: '-', mdash: '-', hellip: '...', reg: '', trade: '', copy: '', middot: ' ', bull: ' ',
+};
+
+/** Decode numeric and the common named HTML entities (SEC filings write curly quotes as &#8220; / &#x201C;). */
+export function decodeEntities(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_, h) => safeChar(parseInt(h, 16)))
+    .replace(/&#(\d{1,7});/g, (_, d) => safeChar(Number(d)))
+    .replace(/&([a-z]{2,8});/gi, (m, n) => NAMED_ENTITIES[n.toLowerCase()] ?? m);
+}
+
+function safeChar(code: number): string {
+  try { return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : ' '; } catch { return ' '; }
+}
+
 /** HTML to plain text, capped. */
 export function documentText(raw: string, max = 40_000): string {
-  return raw
+  return decodeEntities(raw
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&#8217;|&rsquo;/g, "'")
+    .replace(/<[^>]*>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max);
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[‘’“”]/g, "'").replace(/\s+/g, ' ').trim();
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
+
+/**
+ * Comparison key for the verbatim-evidence check (Dec 2 2026). The old key only lower-cased and
+ * collapsed spaces, so three kinds of faithful quotes failed and real deals were rejected:
+ *   - SEC filings keep curly quotes as entities (&#8220;), and filings/PDFs use curly quotes where
+ *     the model writes straight ones ("Caldera Therapeutics" vs “Caldera Therapeutics”);
+ *   - PDF text from HKEX/CNINFO/TDnet carries line-wrap spaces inside words and between CJK
+ *     characters ("虚 假记载", "2026年 11月 4日") that the model does not reproduce;
+ *   - full-width digits and punctuation (，：（）) against their ASCII forms.
+ * The key is NFKC-folded, drops every quote mark and all whitespace, and maps dashes to '-'.
+ * Quotes are still required to be long (20+ characters, 12+ when CJK) and present in full.
+ */
+export function evidenceKey(s: string): string {
+  return decodeEntities(s)
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/["'`\u2018-\u201f\u2032\u2033\u300c-\u300f\uff02\uff07]/g, '')
+    .replace(/\s+/g, '');
+}
 
 /**
  * True when every evidence quote appears in the fetched document. This is the
- * guard against an extraction the model did not read off the page.
+ * guard against an extraction the model did not read off the page. A quote the
+ * model shortened with an ellipsis must match piece by piece (each piece 12+ characters).
  */
 export function evidenceSupported(evidence: string[] | undefined, text: string): boolean {
   if (!evidence || evidence.length === 0) return false;
-  const hay = norm(text);
+  const hay = evidenceKey(text);
   return evidence.every(q => {
-    const n = norm(q).replace(/^["'.…\s]+|["'.…\s]+$/g, '');
-    return n.length >= 20 && hay.includes(n);
+    if (typeof q !== 'string') return false;
+    const pieces = q.split(/\.{3,}|\u2026/).map(p => evidenceKey(p).replace(/^[.,;:\s]+|[.,;:\s]+$/g, '')).filter(Boolean);
+    if (pieces.length === 0) return false;
+    const total = pieces.reduce((n, p) => n + p.length, 0);
+    const minTotal = CJK.test(q) ? 12 : 20;
+    if (total < minTotal) return false;
+    if (pieces.length > 1 && pieces.some(p => p.length < (CJK.test(p) ? 6 : 12))) return false;
+    return pieces.every(p => hay.includes(p));
   });
 }
 
@@ -431,7 +488,9 @@ export async function fixFlaggedDeals(
   }
   const queue = (rows ?? [])
     .filter(r => options?.ids?.length || !skip.has(r.id))
-    .filter(r => perplexityApiKey || hasPrimaryCitation(r as FlaggedDeal))
+    // Rows without a primary citation are looked up for free (lib/ingestion/primary-lookup.ts) when
+    // recent; older ones still wait for a paid search, as before, so an outage never spends their attempts.
+    .filter(r => perplexityApiKey || hasPrimaryCitation(r as FlaggedDeal) || withinLookupWindow((r as FlaggedDeal).announced_date))
     .slice(0, maxDeals) as FlaggedDeal[];
 
   for (const deal of queue) {
@@ -498,7 +557,19 @@ async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perpl
   const parties = { licensor: deal.licensor_name, licensee: deal.licensee_name };
   const existing = [deal.source_url, deal.press_release_url].filter((u): u is string => !!u);
   let candidates = primaryCandidates(existing, parties);
+  // Dec 2 2026: a trade-press row looks up the issuer's release or filing before any paid search.
+  let lookupIncomplete = false;
+  if (candidates.length === 0) {
+    const lookup = await lookupPrimaryCandidates(supabase, deal);
+    candidates = primaryCandidates(lookup.urls, parties);
+    lookupIncomplete = !lookup.complete;
+  }
   if (candidates.length === 0 && perplexityApiKey) candidates = primaryCandidates(await searchPrimary(deal, perplexityApiKey), parties);
+  if (candidates.length === 0 && lookupIncomplete && !perplexityApiKey) {
+    // The lookup could not finish (database or EDGAR error): not an attempt. Logged so the row rotates.
+    await log(supabase, 'flagged_lookup_deferred', deal.id, 'primary lookup incomplete; retried in 3 days without counting an attempt', null, false);
+    return { kind: 'unresolved', dealId: deal.id, reason: 'primary lookup incomplete', attempt: 0, retryOn: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10) };
+  }
 
   const found = await termsFromCandidates(anthropic, deal, candidates);
   const terms = found.terms;
@@ -506,9 +577,9 @@ async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perpl
   const lastReason = found.terms ? '' : found.reason;
 
   if (!terms || !url) {
-    const { count: prior } = await supabase.from('remediation_log').select('id', { count: 'exact', head: true })
-      .eq('cron_source', FLAG_FIXER_SOURCE).eq('deal_id', deal.id).eq('issue_type', 'flagged_unresolved');
-    const attempt = (prior ?? 0) + 1;
+    const { data: priorRows } = await supabase.from('remediation_log').select('action_taken, created_at')
+      .eq('cron_source', FLAG_FIXER_SOURCE).eq('deal_id', deal.id).eq('issue_type', 'flagged_unresolved').limit(50);
+    const attempt = countedAttempts((priorRows ?? []) as AttemptRow[]) + 1;
     if (attempt >= MAX_FIX_ATTEMPTS) {
       const reason = `no primary document after ${attempt} attempts (${lastReason})`;
       await supabase.from('deals').update({
@@ -565,14 +636,15 @@ async function applyTerms(supabase: SupabaseClient, deal: FlaggedDeal, terms: Ex
   const money = ['upfront_usd', 'total_deal_value_usd'].some(k => usd(patch[k] ?? deal[k as keyof FlaggedDeal]) != null);
   const update: Record<string, unknown> = {
     ...patch,
-    source_url: deal.source_url ?? url,
-    press_release_url: deal.press_release_url ?? (isPressReleaseUrl(url) ? url : null),
+    // A row cited to trade press is re-cited to the primary document (trade press is a lead, not a source).
+    source_url: isPrimaryUrl(deal.source_url) ? deal.source_url : url,
+    press_release_url: isPrimaryUrl(deal.press_release_url) ? deal.press_release_url : (isPressReleaseUrl(url) ? url : deal.press_release_url),
     verification_status: 'verified',
     verified: true,
     verify_attempted_at: new Date().toISOString(),
     ...(money ? { terms_disclosed: true } : {}),
     verification_notes: appendVerificationNote(deal.verification_notes,
-      `[${today()} ${mode.tag}: ${mode === FIXER_MODE ? 're-sourced from' : 'verified against'} ${url}; ${diff.length ? diff.join('; ') : 'record matched the source'}]`),
+      `[${today()} ${mode.tag}: ${mode === FIXER_MODE ? 're-sourced from' : 'verified against'} ${url}${deal.source_url && !isPrimaryUrl(deal.source_url) ? ` (was cited to ${deal.source_url})` : ''}; ${diff.length ? diff.join('; ') : 'record matched the source'}]`),
   };
   const { error } = await supabase.from('deals').update(update).eq('id', deal.id);
   if (error?.code === '23505') {
@@ -611,6 +683,10 @@ export interface PrimaryVerifyResult {
   flagged: number;
   /** Document could not be fetched: left pending, retried after 12 hours. */
   deferred: number;
+  /** Trade-press rows whose primary document was found by lookup (lib/ingestion/primary-lookup.ts). */
+  lookedUp?: number;
+  /** Trade-press rows with no primary document found yet: left pending, looked up again later. */
+  noPrimary?: number;
   flaggedDeals: Array<{ id: string; label: string; reason: string }>;
   errors: string[];
 }
@@ -642,7 +718,9 @@ export async function verifyPendingFromPrimary(
     .order('created_at', { ascending: false })
     .limit(maxDeals * 10);
   if (error) { result.errors.push(`pick: ${error.message}`); return result; }
-  const queue = ((rows ?? []) as FlaggedDeal[]).filter(hasPrimaryCitation).slice(0, maxDeals);
+  // Dec 2 2026: rows cited only to trade press are no longer skipped; their primary document is looked
+  // up (issuer newswire release, a primary-cited twin row, SEC full-text search) before any model call.
+  const queue = ((rows ?? []) as FlaggedDeal[]).filter(d => hasPrimaryCitation(d) || withinLookupWindow(d.announced_date)).slice(0, maxDeals);
   if (queue.length === 0) return result;
 
   const anthropic = new Anthropic(withSpendGuard('primary-verify', { apiKey: anthropicApiKey }));
@@ -650,8 +728,30 @@ export async function verifyPendingFromPrimary(
     if (isTimeBudgetExceeded(start, budget)) break;
     result.attempted++;
     try {
-      const candidates = primaryCandidates([deal.source_url, deal.press_release_url].filter((u): u is string => !!u), { licensor: deal.licensor_name, licensee: deal.licensee_name });
-      const found = await termsFromCandidates(anthropic, deal, candidates, 2);
+      const parties = { licensor: deal.licensor_name, licensee: deal.licensee_name };
+      let candidates = primaryCandidates([deal.source_url, deal.press_release_url].filter((u): u is string => !!u), parties);
+      let lookedUp = false;
+      if (candidates.length === 0) {
+        lookedUp = true;
+        const lookup = await lookupPrimaryCandidates(supabase, deal);
+        candidates = primaryCandidates(lookup.urls, parties);
+        if (candidates.length === 0) {
+          // No primary document yet (the issuer release may not be out, or not on a source we read):
+          // stays pending, out of public counts, and is looked up again after retryAfterHours.
+          await supabase.from('deals').update({ verify_attempted_at: new Date().toISOString() }).eq('id', deal.id);
+          result.noPrimary = (result.noPrimary ?? 0) + 1;
+          continue;
+        }
+        result.lookedUp = (result.lookedUp ?? 0) + 1;
+      }
+      let found = await termsFromCandidates(anthropic, deal, candidates, 2);
+      if (!found.terms && !found.fetched && !lookedUp) {
+        // The cited release could not be fetched with our declared agent (GlobeNewswire article pages
+        // answer 403): the same release is usually the issuer's SEC exhibit or another wire's copy.
+        const lookup = await lookupPrimaryCandidates(supabase, deal);
+        const more = primaryCandidates(lookup.urls, parties).filter(u => !candidates.includes(u));
+        if (more.length > 0) found = await termsFromCandidates(anthropic, deal, more, 2);
+      }
       if (found.terms) {
         const outcome = await applyTerms(supabase, deal, found.terms, found.url, PENDING_MODE);
         if (outcome.kind === 'duplicate') result.duplicates++; else result.verified++;
@@ -678,6 +778,13 @@ export async function verifyPendingFromPrimary(
     }
   }
   return result;
+}
+
+/** Rows the free primary lookup covers without a paid search: announced in the last LOOKUP_WINDOW_DAYS. */
+export const LOOKUP_WINDOW_DAYS = 180;
+export function withinLookupWindow(announced: string | null | undefined, now = Date.now()): boolean {
+  const t = announced ? Date.parse(announced) : NaN;
+  return Number.isFinite(t) && now - t <= LOOKUP_WINDOW_DAYS * 86_400_000;
 }
 
 function today(): string {
