@@ -191,24 +191,34 @@ describe('AI spend guard', () => {
 
   it('draws on the backlog allowance per source until its share, the total or the daily pace is spent', () => {
     const plan = backlogPlan({} as unknown as NodeJS.ProcessEnv);
-    expect(plan.totalUsd).toBe(115);
+    expect(plan.totalUsd).toBe(119);
     expect(backlogBlocked('company-family', {}, 0, plan)).toBeNull();
     expect(backlogBlocked('company-family', { 'company-family': 10 }, 0, plan)).toMatch(/share/);
     expect(backlogBlocked('hkex-pipeline', {}, 0, plan)).toBeNull();
     expect(backlogBlocked('asset-classify', {}, 0, plan)).toBeNull();
     expect(backlogBlocked('sec-edgar', {}, 0, plan)).toMatch(/not a backlog source/);
     expect(backlogBlocked('asset-classify', { 'asset-classify': 40 }, 0, plan)).toMatch(/share/);
-    expect(backlogBlocked('pipeline-pages', { 'asset-classify': 40, 'pipeline-pages': 34, 'preclinical-pipeline': 16, 'hkex-pipeline': 15, 'company-family': 10 }, 0, plan)).toMatch(/^backlog \$115/);
+    expect(backlogBlocked('pipeline-pages', { 'asset-classify': 40, 'pipeline-pages': 34, 'preclinical-pipeline': 16, 'hkex-pipeline': 15, 'company-family': 10, 'press-backlog': 4 }, 0, plan)).toMatch(/^backlog \$119/);
     expect(backlogBlocked('pipeline-pages', {}, 15, plan)).toMatch(/today/);
     expect(backlogPlan({ AI_BACKLOG_TOTAL_USD: '0' } as unknown as NodeJS.ProcessEnv).totalUsd).toBe(0);
     expect(backlogPlan({ AI_BACKLOG_COMPANY_FAMILY_USD: '0' } as unknown as NodeJS.ProcessEnv).sources['company-family']).toBeUndefined();
+  });
+
+  it('stored newswire catch-up draws on its own $4 share, off with AI_BACKLOG_PRESS_USD=0', () => {
+    const plan = backlogPlan({} as unknown as NodeJS.ProcessEnv);
+    expect(plan.sources['press-backlog']).toBe(4);
+    expect(backlogBlocked('press-backlog', { 'press-backlog': 3.9 }, 0, plan)).toBeNull();
+    expect(backlogBlocked('press-backlog', { 'press-backlog': 4 }, 0, plan)).toMatch(/share/);
+    // The live newswire run is never a backlog source: it keeps the reserved new-deal slice.
+    expect(backlogBlocked('press-releases', {}, 0, plan)).toMatch(/not a backlog source/);
+    expect(backlogPlan({ AI_BACKLOG_PRESS_USD: '0' } as unknown as NodeJS.ProcessEnv).sources['press-backlog']).toBeUndefined();
   });
 
   it('feed classification allowance is off by default and extends the classifier share when set', () => {
     expect(backlogPlan({} as unknown as NodeJS.ProcessEnv).sources['asset-classify']).toBe(40);
     const on = backlogPlan({ AI_BACKLOG_CLASSIFY_FEED_USD: '10' } as unknown as NodeJS.ProcessEnv);
     expect(on.sources['asset-classify']).toBe(50);
-    expect(on.totalUsd).toBe(125);
+    expect(on.totalUsd).toBe(129);
     expect(backlogBlocked('asset-classify', { 'asset-classify': 40.29 }, 0, on)).toBeNull();
     expect(backlogBlocked('asset-classify', { 'asset-classify': 50 }, 0, on)).toMatch(/share/);
   });
@@ -219,7 +229,7 @@ describe('AI spend guard', () => {
     expect(backlogBlocked('edgar-fts-backfill', {}, 0, off)).toMatch(/not a backlog source/);
     const on = backlogPlan({ AI_BACKLOG_EDGAR_REPLAY_USD: '5' } as unknown as NodeJS.ProcessEnv);
     expect(on.sources['edgar-fts-backfill']).toBe(5);
-    expect(on.totalUsd).toBe(120);
+    expect(on.totalUsd).toBe(124);
     expect(backlogBlocked('edgar-fts-backfill', { 'edgar-fts-backfill': 4.9 }, 0, on)).toBeNull();
     expect(backlogBlocked('edgar-fts-backfill', { 'edgar-fts-backfill': 5 }, 0, on)).toMatch(/share/);
   });

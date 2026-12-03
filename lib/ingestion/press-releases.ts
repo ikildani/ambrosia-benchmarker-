@@ -175,13 +175,10 @@ const FEED_SOURCES: FeedSource[] = [
   },
 
   // === Tier 3: Industry News Feeds (need keyword filtering for deals) ===
-  {
-    name: 'FierceBiotech',
-    family: 'news',
-    url: 'https://www.fiercebiotech.com/rss/xml',
-    type: 'rss',
-    dealKeywords: ['deal', 'license', 'collaboration', 'partnership', 'acquisition', 'acquire', 'merger', 'agreement', 'rights', 'option', 'milestone', 'royalt', 'upfront', 'co-develop', 'co-promote'],
-  },
+  // FierceBiotech (fiercebiotech.com/rss/xml) and Endpoints News (endpoints.news/feed/) answer 403
+  // to our declared research User-Agent; until Dec 2 2026 they were read by retrying with a browser
+  // User-Agent, which the sourcing rules forbid (a block is a block). Dropped; BioPharma Dive, BioSpace,
+  // BioWorld and STAT cover the same deals, and trade press is only a lead for the issuer's release.
   // FiercePharma (fiercepharma.com/rss/xml) has answered a Cloudflare challenge (403) since
   // Sep 17 2026; nothing stored after that. Replaced Dec 1 2026 by BioPharma Dive's full
   // news feed (same pharma-industry beat; the Deals topic feed above is a narrow subset).
@@ -191,14 +188,6 @@ const FEED_SOURCES: FeedSource[] = [
     url: 'https://www.biopharmadive.com/feeds/news/',
     type: 'rss',
     dealKeywords: ['deal', 'license', 'collaboration', 'partnership', 'acquisition', 'acquire', 'merger', 'agreement', 'rights', 'option', 'milestone', 'royalt', 'upfront', 'co-develop', 'co-promote'],
-  },
-  {
-    name: 'Endpoints_News',
-    family: 'news',
-    paging: 'wordpress',
-    url: 'https://endpoints.news/feed/',
-    type: 'rss',
-    dealKeywords: ['deal', 'license', 'collaboration', 'partnership', 'acquisition', 'acquire', 'merger', 'agreement', 'upfront', 'milestone', 'billion', 'million'],
   },
   {
     name: 'BioWorld_Deals',
@@ -217,13 +206,11 @@ const FEED_SOURCES: FeedSource[] = [
     type: 'rss',
     dealKeywords: ['deal', 'license', 'collaboration', 'partnership', 'acquisition', 'acquire', 'merger', 'agreement', 'upfront', 'milestone', 'billion', 'million', 'buyout'],
   },
-  {
-    name: 'Business_Wire_LifeSciences',
-    family: 'businesswire',
-    url: 'https://feed.businesswire.com/rss/home/?rss=G1QFDERJXkJeGVtSWg==',
-    type: 'rss',
-    dealKeywords: ['license agreement', 'collaboration agreement', 'exclusive license', 'acquisition', 'deal', 'partnership', 'co-develop', 'option agreement', 'milestone', 'royalt'],
-  },
+  // Business Wire: the feed read here until Dec 2 2026 (rss=G1QFDERJXkJeGVtSWg==) was "Consumer: Seniors
+  // News", ~2 items a day and no biopharma deals, and feed.businesswire.com/robots.txt disallows /rss/ for
+  // every crawler but two named partners (www.businesswire.com answers 403). No compliant Business Wire
+  // feed exists, so none is read. Business Wire releases reach us as the issuer's SEC 8-K/6-K exhibit
+  // (EDGAR realtime, and lib/ingestion/primary-lookup.ts for trade-press leads).
   {
     name: 'Labiotech_EU',
     family: 'news',
@@ -334,20 +321,21 @@ export interface RSSItem {
 
 // === RSS Parsing ===
 
-/** Some publishers (Endpoints News among them) answer 403 to a non-browser User-Agent. */
-const RESEARCH_UA = 'Ambrosia Ventures Deal Intelligence research@ambrosiaventures.co';
-const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36';
+/**
+ * Every request carries our declared research User-Agent and nothing else. Dec 2 2026: the browser
+ * User-Agent retry on 401/403/406 is gone; a publisher that blocks the declared agent is not read
+ * (sourcing rule). Article pages that block us (GlobeNewswire, BioWorld) fall back to the feed's own
+ * summary text, which the extractor gates at the higher confidence floor.
+ */
+export const RESEARCH_UA = 'Ambrosia Ventures Deal Intelligence research@ambrosiaventures.co';
 
-/** Fetch with the research UA, retry once with a browser UA on 401/403/406. */
-async function fetchWithUaFallback(url: string, accept: string, timeoutMs: number): Promise<Response> {
-  const first = await fetchWithTimeout(url, { timeoutMs, retries: 1, headers: { 'User-Agent': RESEARCH_UA, Accept: accept } });
-  if (first.ok || ![401, 403, 406].includes(first.status)) return first;
-  return fetchWithTimeout(url, { timeoutMs, retries: 1, headers: { 'User-Agent': BROWSER_UA, Accept: accept } });
+async function fetchDeclared(url: string, accept: string, timeoutMs: number): Promise<Response> {
+  return fetchWithTimeout(url, { timeoutMs, retries: 1, headers: { 'User-Agent': RESEARCH_UA, Accept: accept } });
 }
 
 export async function fetchRSSFeed(source: FeedSource): Promise<RSSItem[]> {
   try {
-    const response = await fetchWithUaFallback(source.url, 'application/rss+xml, application/xml, text/xml', 15_000);
+    const response = await fetchDeclared(source.url, 'application/rss+xml, application/xml, text/xml', 15_000);
     if (!response.ok) {
       console.warn(`[press-releases] ${source.name}: HTTP ${response.status}`);
       return [];
@@ -660,7 +648,7 @@ function isPotentialDeal(item: RSSItem, keywords: string[]): boolean {
 
 export async function fetchArticleContent(url: string): Promise<string> {
   try {
-    const response = await fetchWithUaFallback(url, 'text/html', 15_000);
+    const response = await fetchDeclared(url, 'text/html', 15_000);
     if (!response.ok) return '';
 
     const html = await response.text();
@@ -705,7 +693,7 @@ export async function extractDealFromArticle(
   source: string,
   anthropicApiKey: string,
   /** Spend label: 'press-releases' (live feeds, reserved core budget) or 'wire-archive' (historical walk, bulk). */
-  spendSource: 'press-releases' | 'wire-archive' = 'press-releases',
+  spendSource: 'press-releases' | 'press-backlog' | 'wire-archive' = 'press-releases',
 ): Promise<ExtractedDeal | null> {
   const anthropic = new Anthropic(withSpendGuard(spendSource, { apiKey: anthropicApiKey }));
 
@@ -1039,7 +1027,7 @@ export async function processPressCandidate(
   supabase: SupabaseClient,
   anthropicApiKey: string,
   c: PressCandidate,
-  opts: { funnel: FunnelCounter; dryRun: boolean },
+  opts: { funnel: FunnelCounter; dryRun: boolean; spendSource?: PressSpendSource },
 ): Promise<PressCandidateResult> {
   const { funnel, dryRun } = opts;
   const res = (note: string, extra: Partial<PressCandidateResult> = {}): PressCandidateResult =>
@@ -1076,7 +1064,7 @@ export async function processPressCandidate(
   if (!bodyScreen.keep) { funnel.count('prefiltered', bodyScreen.reason, c.title); return finish(res(`body screen: ${bodyScreen.reason}`)); }
 
   // Extract deal using Claude (throws on budget / network / parse: not a verdict)
-  const deal = await extractDealFromArticle(c.title, content, c.sourceName, anthropicApiKey);
+  const deal = await extractDealFromArticle(c.title, content, c.sourceName, anthropicApiKey, opts.spendSource ?? 'press-releases');
   if (memKey && !dryRun) await rememberVerdict(supabase, 'press', memKey, deal ? 'extracted' : 'not_a_deal');
   // Confidence gate (Sep 2026). The old single threshold of 85 dropped
   // real, article-backed deals at 60-84 on the floor (Orbis → Novo at
@@ -1143,6 +1131,58 @@ export async function processPressCandidate(
 
 // === Stored backlog: flagged press releases the live pass never reached ===
 
+export type PressSpendSource = 'press-releases' | 'press-backlog';
+
+export interface StoredReleaseRow {
+  source: string;
+  feed: string | null;
+  source_url: string;
+  source_id: string | null;
+  headline: string | null;
+  body_text: string | null;
+  published_at: string;
+}
+
+/** Feeds that are not configured any more (dropped publishers): judged with the generic news keywords. */
+const GENERIC_NEWS_KEYWORDS = ['deal', 'license', 'licens', 'collaboration', 'partnership', 'acquisition', 'acquire', 'merger', 'agreement', 'rights', 'option', 'milestone', 'royalt', 'upfront', 'buyout'];
+const ISSUER_WIRES: ReadonlySet<string> = new Set(['prnewswire', 'globenewswire', 'businesswire', 'company']);
+
+/**
+ * Free screen on the stored text, before any fetch or model call (Dec 2 2026). The live pass only
+ * sent items matching the feed's own keyword list; stored rows are flagged by the broader category
+ * regex, so without this the catch-up paid to judge hotel partnerships and network licences
+ * (Oct 10 - Dec 2: 247 of 665 flagged rows fail the feed keywords, 148 have no life-science word).
+ * Pure; unit-tested.
+ */
+export function storedRowScreen(row: StoredReleaseRow): { keep: true } | { keep: false; reason: string } {
+  const title = row.headline ?? '';
+  if (!title.trim()) return { keep: false, reason: 'no_title' };
+  if (!/^https?:\/\//i.test(row.source_url)) return { keep: false, reason: 'no_link' };
+  const feed = FEED_SOURCES.find(f => f.name === row.feed);
+  const keywords = feed?.dealKeywords ?? GENERIC_NEWS_KEYWORDS;
+  if (!isPotentialDeal({ title, description: row.body_text ?? '', link: row.source_url, pubDate: row.published_at, source: row.feed ?? '', guid: row.source_id ?? '' }, keywords)) {
+    return { keep: false, reason: 'keyword' };
+  }
+  const t = screenTitle(title);
+  if (!t.keep) return { keep: false, reason: t.reason };
+  const body = prefilterDocument({ text: `${title}\n${row.body_text ?? ''}` });
+  if (!body.keep) return { keep: false, reason: body.reason };
+  return { keep: true };
+}
+
+/** Issuer releases first (they are the primary source), then trade press; newest first within each. Pure. */
+export function rankStoredRows<T extends StoredReleaseRow>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    const w = Number(ISSUER_WIRES.has(b.source)) - Number(ISSUER_WIRES.has(a.source));
+    return w !== 0 ? w : Date.parse(b.published_at) - Date.parse(a.published_at);
+  });
+}
+
+/** A refusal that will repeat for every item this run (budget, credit, key): stop now, retry next run. */
+export function isRunStoppingError(e: unknown): boolean {
+  return /Daily AI budget reached|credit balance is too low|invalid x-api-key|authentication_error/i.test(String(e instanceof Error ? e.message : e));
+}
+
 export interface PressBacklogResult {
   candidates: number;
   judged: number;
@@ -1163,10 +1203,24 @@ export interface PressBacklogResult {
  * is ~$0.01 on the press-releases new-deal slice. Stops after 3 extraction errors in a row
  * (budget exhausted, API down): those rows stay unprocessed for the next run.
  */
+/** Earliest date the catch-up reaches back to: the forward-test window opens Oct 10 2026. */
+export const CATCH_UP_FLOOR = '2026-10-10';
+
 export async function runPressBacklogExtraction(
   supabase: SupabaseClient,
   anthropicApiKey: string,
-  opts: { maxModelCalls?: number; days?: number; timeBudgetMs?: number; dryRun?: boolean } = {},
+  opts: {
+    maxModelCalls?: number; days?: number; timeBudgetMs?: number; dryRun?: boolean;
+    /**
+     * One-off catch-up (Dec 2 2026): judge every unprocessed flagged row published since this
+     * date (e.g. '2026-10-10', the forward-test window) instead of the last `days`. Oct 10 - Nov 25
+     * every extraction call was refused (credit outage, then the background cap), so those rows
+     * were stored and never judged. Not earlier than CATCH_UP_FLOOR.
+     */
+    since?: string;
+    /** 'press-backlog' charges the one-off catch-up allowance (lib/ai/spend-guard.ts backlogPlan). */
+    spendSource?: PressSpendSource;
+  } = {},
 ): Promise<PressBacklogResult> {
   const maxModelCalls = opts.maxModelCalls ?? 15;
   const days = opts.days ?? 14;
@@ -1177,8 +1231,11 @@ export async function runPressBacklogExtraction(
   const errors: string[] = [];
   const out: PressBacklogResult = { candidates: 0, judged: 0, extracted: 0, inserted: 0, errors, stopped: 'done', funnel: funnel.toJSON() };
 
-  const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  const { data: rows, error } = await supabase
+  const catchUp = opts.since ? new Date(Math.max(Date.parse(opts.since), Date.parse(CATCH_UP_FLOOR))) : null;
+  const since = catchUp && !Number.isNaN(catchUp.getTime())
+    ? catchUp.toISOString()
+    : new Date(Date.now() - days * 86_400_000).toISOString();
+  const { data: stored, error } = await supabase
     .from('press_releases')
     .select('source_url, source_id, headline, body_text, published_at, feed, source')
     .eq('is_deal_announcement', true)
@@ -1186,12 +1243,21 @@ export async function runPressBacklogExtraction(
     .gte('published_at', since)
     .like('source_url', 'http%')
     .order('published_at', { ascending: false })
-    .limit(Math.max(50, maxModelCalls * 6));
+    .limit(catchUp ? 3000 : Math.max(50, maxModelCalls * 6));
   if (error) {
     errors.push(`press backlog read failed: ${error.message}`);
     return out;
   }
-  out.candidates = rows?.length ?? 0;
+  // Free screen first (marks the row judged), then issuer releases ahead of trade press.
+  const kept: StoredReleaseRow[] = [];
+  for (const row of (stored ?? []) as StoredReleaseRow[]) {
+    const screen = storedRowScreen(row);
+    if (screen.keep) { kept.push(row); continue; }
+    funnel.count(screen.reason === 'keyword' ? 'keyword_filtered' : 'prefiltered', screen.reason, row.headline ?? undefined);
+    if (!dryRun) await markPressProcessed(supabase, row.source_url, `stored screen: ${screen.reason}`);
+  }
+  const rows = rankStoredRows(kept);
+  out.candidates = rows.length;
 
   let modelCalls = 0;
   let errorRun = 0;
@@ -1207,7 +1273,7 @@ export async function runPressBacklogExtraction(
         pubDate: row.published_at,
         sourceName: row.feed || row.source,
         family: row.source,
-      }, { funnel, dryRun });
+      }, { funnel, dryRun, spendSource: opts.spendSource });
       errorRun = 0;
       if (r.terminal) out.judged++;
       if (r.extracted) out.extracted++;
@@ -1217,7 +1283,8 @@ export async function runPressBacklogExtraction(
     } catch (e) {
       funnel.count('extraction_error', undefined, row.headline || row.source_url);
       errors.push(`press backlog item error: ${String(e).slice(0, 200)}`);
-      if (++errorRun >= 3) { out.stopped = 'extraction_errors'; break; }
+      // A budget / credit / key refusal repeats for every item: stop at once, rows stay unprocessed.
+      if (isRunStoppingError(e) || ++errorRun >= 3) { out.stopped = 'extraction_errors'; break; }
     }
   }
   await flushDocMemories(supabase, { dryRun });

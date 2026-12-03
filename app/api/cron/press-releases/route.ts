@@ -46,14 +46,25 @@ export async function GET(request: NextRequest) {
     // ?persist_only=true stores every feed item in press_releases without the
     // live-feed extraction pass (the stored-backlog pass below still runs, capped);
     // ?backfill=true&months=24 pages the feeds that support paging.
+    // One-off catch-up (Dec 2 2026), stored rows only:
+    //   ?since=2026-10-10&spend=backlog&skip_fetch=true&max_items=150
+    // since= reaches back to 2026-10-10 at most; spend=backlog charges the press catch-up allowance
+    // (lib/ai/spend-guard.ts AI_BACKLOG_PRESS_USD) instead of the live newswire slice.
     const searchParams = request.nextUrl.searchParams;
-    const result = await runPressReleaseIngestion(supabase, anthropicApiKey, {
-      maxArticlesPerSource: 15,
-      timeBudgetMs: 250_000, // 250s safe margin for 300s Vercel limit
-      persistOnly: searchParams.get('persist_only') === 'true',
-      backfill: searchParams.get('backfill') === 'true',
-      months: Number(searchParams.get('months')) || 24,
-    });
+    const skipFetch = searchParams.get('skip_fetch') === 'true';
+    const sinceParam = searchParams.get('since');
+    const since = sinceParam && /^\d{4}-\d{2}-\d{2}$/.test(sinceParam) ? sinceParam : undefined;
+    const maxItemsParam = Number(searchParams.get('max_items'));
+    const maxModelCalls = Number.isFinite(maxItemsParam) && maxItemsParam > 0 ? Math.min(150, maxItemsParam) : 15;
+    const result = skipFetch
+      ? { sources_checked: 0, articles_found: 0, potential_deals: 0, deals_extracted: 0, deals_inserted: 0, press_releases_persisted: 0, errors: [] as string[] }
+      : await runPressReleaseIngestion(supabase, anthropicApiKey, {
+        maxArticlesPerSource: 15,
+        timeBudgetMs: 250_000, // 250s safe margin for 300s Vercel limit
+        persistOnly: searchParams.get('persist_only') === 'true',
+        backfill: searchParams.get('backfill') === 'true',
+        months: Number(searchParams.get('months')) || 24,
+      });
 
     // Dec 2 2026: then work through stored, deal-flagged press releases the live pass never
     // reached (feeds scroll past them between daily extraction runs). Skipped in backfill mode.
@@ -63,17 +74,20 @@ export async function GET(request: NextRequest) {
       const remaining = 270_000 - (Date.now() - startTime);
       if (remaining > 20_000) {
         backlog = await runPressBacklogExtraction(supabase, anthropicApiKey, {
-          maxModelCalls: 15,
+          maxModelCalls,
           days: 14,
-          timeBudgetMs: Math.min(120_000, remaining - 15_000),
+          since,
+          spendSource: searchParams.get('spend') === 'backlog' ? 'press-backlog' : 'press-releases',
+          // A catch-up run may use the whole function; scheduled runs keep the 120 s cap.
+          timeBudgetMs: Math.min(since ? 250_000 : 120_000, remaining - 15_000),
         });
         result.deals_extracted += backlog.extracted;
         result.deals_inserted += backlog.inserted;
         result.errors.push(...backlog.errors);
         await supabase.from('data_ingestion_log').insert({
           source: 'press_releases_backlog',
-          run_type: 'scheduled',
-          parameters: { stopped: backlog.stopped, funnel: backlog.funnel },
+          run_type: since ? 'catch_up' : 'scheduled',
+          parameters: { stopped: backlog.stopped, since: since ?? null, max_model_calls: maxModelCalls, spend: searchParams.get('spend') === 'backlog' ? 'press-backlog' : 'press-releases', funnel: backlog.funnel },
           records_fetched: backlog.candidates,
           records_processed: backlog.judged,
           records_inserted: backlog.inserted,

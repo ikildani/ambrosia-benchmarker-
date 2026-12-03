@@ -194,12 +194,17 @@ export function backlogPlan(env: NodeJS.ProcessEnv = process.env): BacklogPlan {
   // are removed and the walker re-runs those quarters; the bulk lane ($2/day, full most days) would
   // starve it. Off unless set.
   const edgarReplay = num(env.AI_BACKLOG_EDGAR_REPLAY_USD, 0);
+  // Stored newswire catch-up (Dec 2 2026): press_releases rows persisted Oct 10 - Dec 2 while every
+  // extraction call was refused (credit outage, then the background cap) were never judged. Measured:
+  // ~$0.0097 per extraction (Sonnet, Dec 1-2 2026 ledger); the free screens leave a few hundred rows,
+  // so $4 covers them with retries. Only the one-off catch-up run (spendSource 'press-backlog') draws on it.
+  const pressCatchUp = num(env.AI_BACKLOG_PRESS_USD, 4);
   return {
     start: env.AI_BACKLOG_START || '2026-10-29',
     // 90 approved Oct 29; +15 for the HKEX pipeline reader approved Nov 3 2026; + families + pages + feed classification + EDGAR replay.
-    totalUsd: num(env.AI_BACKLOG_TOTAL_USD, 105 + families + pages + classifyFeed + edgarReplay),
+    totalUsd: num(env.AI_BACKLOG_TOTAL_USD, 105 + families + pages + classifyFeed + edgarReplay + pressCatchUp),
     dailyUsd: num(env.AI_BACKLOG_DAILY_USD, 15),
-    sources: { 'asset-classify': 40 + classifyFeed, 'preclinical-pipeline': 12, 'pipeline-pages': 35, 'hkex-pipeline': 15, ...(families > 0 ? { 'company-family': families } : {}), ...(pages > 0 ? { 'preclinical-pages': pages } : {}), ...(edgarReplay > 0 ? { 'edgar-fts-backfill': edgarReplay } : {}) },
+    sources: { 'asset-classify': 40 + classifyFeed, 'preclinical-pipeline': 12, 'pipeline-pages': 35, 'hkex-pipeline': 15, ...(families > 0 ? { 'company-family': families } : {}), ...(pages > 0 ? { 'preclinical-pages': pages } : {}), ...(edgarReplay > 0 ? { 'edgar-fts-backfill': edgarReplay } : {}), ...(pressCatchUp > 0 ? { 'press-backlog': pressCatchUp } : {}) },
   };
 }
 
