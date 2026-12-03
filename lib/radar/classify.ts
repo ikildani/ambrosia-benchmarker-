@@ -418,8 +418,10 @@ export async function fetchClassificationQueue(
       .in('partnership_status', [...CORE_UNIVERSE_PARTNERSHIP])
       .in('phase', [...CORE_UNIVERSE_PHASES])
       .not('ownership_status', 'in', OWNERSHIP_EXCLUDED_IN)
-      // Drug first so an asset and its same-drug siblings land in the same run and
-      // share one model call; staleness breaks ties.
+      // Visible (program_primary) rows first: on Dec 2 2026 the 200-row no-budget queue was all
+      // non-primary rows while 497 feed programs waited (migration 210). Then drug, so an asset and its
+      // same-drug siblings land in the same run and share one model call; staleness breaks ties.
+      .order('program_primary', { ascending: false, nullsFirst: false })
       .order('drug_master_id', { ascending: true, nullsFirst: false })
       .order('updated_at', { ascending: true })
       .limit(remaining());

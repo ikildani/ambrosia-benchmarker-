@@ -102,6 +102,8 @@ export async function GET(request: NextRequest) {
     // conditions, indication text, the drug's other programs, the name. No AI spend; hourly.
     let taInference: unknown = null;
     let nonPrograms: unknown = null;
+    let declinedPrograms: unknown = null;
+    let siblingClassified: unknown = null;
     if (!dry && new Date().getUTCMinutes() < 30) {
       const { data, error } = await supabase.rpc('radar_infer_ta', { p_limit: 20000 });
       taInference = error ? { error: error.message } : data;
@@ -109,6 +111,12 @@ export async function GET(request: NextRequest) {
       // parenteral nutrition, prick tests ...) leave the feed as not_a_program.
       const marked = await supabase.rpc('radar_mark_non_programs', { p_limit: 5000 });
       nonPrograms = marked.error ? { error: marked.error.message } : marked.data;
+      // Migration 210: rows the model refused at confidence 0 whose rationale names a comparator or a
+      // non-drug leave the feed; unclassified rows take a same-drug sibling's classification (no AI).
+      const declined = await supabase.rpc('radar_mark_declined_programs', { p_limit: 5000 });
+      const siblings = await supabase.rpc('radar_classify_from_siblings', { p_limit: 5000 });
+      declinedPrograms = declined.error ? { error: declined.error.message } : declined.data;
+      siblingClassified = siblings.error ? { error: siblings.error.message } : siblings.data;
     }
 
     // Once the AI budget is spent for the day the model stage stops, but rule skips and drug_master
@@ -140,6 +148,8 @@ export async function GET(request: NextRequest) {
       ai_budget: budget.ok ? 'available' : budget.reason,
       ta_inference: taInference,
       non_programs: nonPrograms,
+      declined_programs: declinedPrograms,
+      sibling_classified: siblingClassified,
       model: result.model,
       fetched: result.fetched,
       processed: result.processed,

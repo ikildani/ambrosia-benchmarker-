@@ -40,3 +40,17 @@ export function secNameMatches(filerName: string | null | undefined, companyName
   }
   return false;
 }
+
+// Dec 2 2026 (migration 210): name-only CIK matches drop sector words, so "Celsius Therapeutics" took
+// Celsius Holdings (soft drinks, SIC 2086), "TOYO Pharmaceutical" took TOYO Co., Ltd (solar cells, SIC
+// 3674) and 41 more companies took a bank's, an airline's or a steel maker's CIK. A company whose name
+// says it is a life-science company only takes a filer whose name says so too; otherwise the CIK has to
+// come from the ticker, the filer's SIC code or the EDGAR health-care filer index.
+const LIFE_SCIENCE_COMPANY = /\b(pharma\w*|therapeutics?|bioscien\w*|biotech\w*|biopharm\w*|biolog\w*|medicines?|laborator\w*|bio|oncology|genetics?|genomics?|health\w*|medical|life ?sciences?|diagnostics?)\b/i;
+const LIFE_SCIENCE_FILER = /(pharma|therap|scien|biotech|biopharm|biolog|\bbio|medic|laborator|\blabs?\b|oncolog|gene|genom|health|diagnost|cell|immun|cure|\brx\b|\bmed\b|vaccin|clinic|surgical|drug)/i;
+
+/** True when the company's name carries a life-science word and the SEC filer name carries none. */
+export function lifeScienceNameMismatch(companyName: string | null | undefined, filerName: string | null | undefined): boolean {
+  if (!companyName || !filerName) return false;
+  return LIFE_SCIENCE_COMPANY.test(companyName) && !LIFE_SCIENCE_FILER.test(filerName);
+}
