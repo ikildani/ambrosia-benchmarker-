@@ -163,6 +163,12 @@ export const BRAND_PARENTS: readonly BrandParent[] = [
   { brand: 'Simcere', pattern: /^(simcere\b|先声)/i, exchange: 'HKEX', ticker: '02096' },
   { brand: 'Grand Pharma', pattern: /^(grand\s*pharma\b|远大(医药|生命科学|赛威信|蜀阳|九和|碑林|医学营养|生物制药))/i, exchange: 'HKEX', ticker: '00512' },
   { brand: 'Innovent', pattern: /^(innovent\s+bio|信达生物)/i, exchange: 'HKEX', ticker: '01801' },
+  // Frankfurt (FWB, 209). "Merck" alone stays out (Merck & Co. vs Merck KGaA); only the KGaA's own
+  // names. Fresenius SE and Fresenius Medical Care are separate listings, so each brand names one.
+  { brand: 'Bayer', pattern: /^bayer\b/i, exchange: 'FWB', ticker: 'BAYN' },
+  { brand: 'Merck KGaA', pattern: /^(merck\s+kgaa|merck\s+healthcare\s+kgaa|merck\s+serono|emd\s+serono)\b/i, exchange: 'FWB', ticker: 'MRK' },
+  { brand: 'Fresenius', pattern: /^fresenius\s+kabi\b/i, exchange: 'FWB', ticker: 'FRE' },
+  { brand: 'Fresenius Medical Care', pattern: /^fresenius\s+medical\s+care\b/i, exchange: 'FWB', ticker: 'FME' },
 ];
 
 /** "北京远大九和药业" -> "远大九和药业": a leading Chinese province/city prefix is not part of the brand. */
