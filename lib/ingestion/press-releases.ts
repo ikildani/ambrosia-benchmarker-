@@ -984,6 +984,30 @@ export async function runPressReleaseIngestion(
 
 // === One candidate, end to end ===
 
+/** Below this many characters the stored/fetched text is a summary, not a body: no life-science body check. */
+export const BODY_SCREEN_MIN_CHARS = 300;
+/** Confidence at or above which an extraction needs no review note. */
+export const PRESS_INSERT_CONFIDENCE = 75;
+
+/**
+ * Confidence gate for a press extraction (Dec 3 2026). Bands:
+ *   >= 75                         insert 'pending', no review note
+ *   article read:   60-74         insert 'pending' with a review note
+ *   summary only:   30-74         insert 'pending' with a review note
+ *   below the floor               drop, recorded
+ * Summary-only items (article page 403 to our declared agent: GlobeNewswire, BioWorld) score low
+ * because the text is short, not because the deal is doubtful: the Dec 3 catch-up discarded Tempest /
+ * Senlang, Stipple / Lilly, Arcera / Innogen, PAI / Nexus and Viatris / Pacira at "confidence NN under
+ * 75". A pending row is never shown publicly; primary-lookup and the pending verifier re-cite it to
+ * the issuer release or filing (then verified) or flag it, and the fixer rejects it after 3 attempts.
+ * Pure; unit-tested. (The validator's own floor is passed the same value: its default of 75 had
+ * silently voided the 60-74 article band since Sep 2026.)
+ */
+export function pressConfidenceGate(confidence: number, articleFetched: boolean): { floor: number; insert: boolean; needsReview: boolean } {
+  const floor = articleFetched ? 60 : 30;
+  return { floor, insert: confidence >= floor, needsReview: confidence < PRESS_INSERT_CONFIDENCE };
+}
+
 export interface PressCandidate {
   link: string;
   guid: string;
@@ -1060,24 +1084,20 @@ export async function processPressCandidate(
   }
   if (!articleFetched) funnel.count('content_unavailable', c.family, c.link);
   if (content.length < 100) { funnel.count('content_too_short', articleFetched ? 'article' : 'rss_only', c.title); return finish(res('content under 100 characters')); }
-  const bodyScreen = prefilterDocument({ text: `${c.title}\n${content}` });
-  if (!bodyScreen.keep) { funnel.count('prefiltered', bodyScreen.reason, c.title); return finish(res(`body screen: ${bodyScreen.reason}`)); }
+  // Dec 3 2026: the life-science body check needs a body to judge. A short RSS summary (article page
+  // 403, e.g. BioWorld "Zymeworks and Roche sign deal for T-cell engager ZW-209") goes to the model.
+  if (content.length >= BODY_SCREEN_MIN_CHARS) {
+    const bodyScreen = prefilterDocument({ text: `${c.title}\n${content}` });
+    if (!bodyScreen.keep) { funnel.count('prefiltered', bodyScreen.reason, c.title); return finish(res(`body screen: ${bodyScreen.reason}`)); }
+  }
 
   // Extract deal using Claude (throws on budget / network / parse: not a verdict)
   const deal = await extractDealFromArticle(c.title, content, c.sourceName, anthropicApiKey, opts.spendSource ?? 'press-releases');
   if (memKey && !dryRun) await rememberVerdict(supabase, 'press', memKey, deal ? 'extracted' : 'not_a_deal');
-  // Confidence gate (Sep 2026). The old single threshold of 85 dropped
-  // real, article-backed deals at 60-84 on the floor (Orbis → Novo at
-  // 60, Chimagen → GSK at 72, Sironax → Novartis at 65 in one dry run)
-  // and inserted one row in two weeks. Three bands now:
-  //   >= INSERT_CONFIDENCE          insert as pending, verifier confirms
-  //   >= REVIEW_CONFIDENCE          insert as pending with a review note
-  //   below                         drop, counted
-  // Every row still carries the article URL as its citation, and the
-  // verification cron is the gate that promotes to verified.
-  const INSERT_CONFIDENCE = 75;
-  const REVIEW_CONFIDENCE = 60;
-  const gateFloor = articleFetched ? REVIEW_CONFIDENCE : INSERT_CONFIDENCE;
+  // Confidence gate: see pressConfidenceGate. Every insert is 'pending' (never verified here); the
+  // verifier promotes it from a primary document or the fixer rejects it.
+  const gate = pressConfidenceGate(deal?.confidence_score ?? 0, articleFetched);
+  const gateFloor = gate.floor;
   if (!deal) {
     funnel.count('not_a_deal', articleFetched ? 'article' : 'rss_only', c.title);
     return finish(res('model: not a deal', { calledModel: true }));
@@ -1090,7 +1110,7 @@ export async function processPressCandidate(
     funnel.count('missing_parties', undefined, c.title);
     return finish(res('missing parties', { calledModel: true }));
   }
-  const needsReview = deal.confidence_score < INSERT_CONFIDENCE;
+  const needsReview = gate.needsReview;
   // Phase 4 (2026-04-14): shared fabrication validator.
   const validation = validateExtractedDeal({
     licensor: deal.licensor,
@@ -1103,7 +1123,7 @@ export async function processPressCandidate(
     confidence_score: deal.confidence_score,
     source_url: c.link,
     source_filing_id: c.guid,
-  });
+  }, { minConfidence: gateFloor });
   if (!validation.valid) {
     console.warn(
       `[press-releases] Rejected pre-insert [${validation.rejectCode}]: ` +
@@ -1143,8 +1163,6 @@ export interface StoredReleaseRow {
   published_at: string;
 }
 
-/** Feeds that are not configured any more (dropped publishers): judged with the generic news keywords. */
-const GENERIC_NEWS_KEYWORDS = ['deal', 'license', 'licens', 'collaboration', 'partnership', 'acquisition', 'acquire', 'merger', 'agreement', 'rights', 'option', 'milestone', 'royalt', 'upfront', 'buyout'];
 const ISSUER_WIRES: ReadonlySet<string> = new Set(['prnewswire', 'globenewswire', 'businesswire', 'company']);
 
 /**
@@ -1158,15 +1176,16 @@ export function storedRowScreen(row: StoredReleaseRow): { keep: true } | { keep:
   const title = row.headline ?? '';
   if (!title.trim()) return { keep: false, reason: 'no_title' };
   if (!/^https?:\/\//i.test(row.source_url)) return { keep: false, reason: 'no_link' };
-  const feed = FEED_SOURCES.find(f => f.name === row.feed);
-  const keywords = feed?.dealKeywords ?? GENERIC_NEWS_KEYWORDS;
-  if (!isPotentialDeal({ title, description: row.body_text ?? '', link: row.source_url, pubDate: row.published_at, source: row.feed ?? '', guid: row.source_id ?? '' }, keywords)) {
-    return { keep: false, reason: 'keyword' };
-  }
+  // Dec 3 2026: no feed-keyword re-screen. Stored rows are already deal-flagged at ingestion
+  // (is_deal_announcement), and rows of feeds dropped from FEED_SOURCES fell to the generic list:
+  // the first catch-up closed 285 rows as "keyword", real deals among them.
   const t = screenTitle(title);
   if (!t.keep) return { keep: false, reason: t.reason };
-  const body = prefilterDocument({ text: `${title}\n${row.body_text ?? ''}` });
-  if (!body.keep) return { keep: false, reason: body.reason };
+  // The life-science check only on a real body; a headline plus a short summary is not enough to reject.
+  if ((row.body_text ?? '').length >= BODY_SCREEN_MIN_CHARS) {
+    const body = prefilterDocument({ text: `${title}\n${row.body_text ?? ''}` });
+    if (!body.keep) return { keep: false, reason: body.reason };
+  }
   return { keep: true };
 }
 
@@ -1501,6 +1520,9 @@ export async function persistExtractedPressDeal(
     announced_date: announcedDate,
                   terms_disclosed: deal.upfront_usd !== null || deal.milestones_total_usd !== null,
     confidence_score: deal.confidence_score,
+    // Never verified at insert: the verifier promotes from a primary document (explicit, not a default).
+    verification_status: 'pending',
+    verified: false,
     extraction_notes: `Source: ${sourceName}.${needsReview ? ` Confidence ${deal.confidence_score}: needs verifier review.` : ''} ${deal.extraction_notes || ''}`.trim(),
     therapeutic_area: therapeuticArea,
     raw_text_excerpt: extractAuditExcerpt(content, deal.licensee ?? '', 500),
