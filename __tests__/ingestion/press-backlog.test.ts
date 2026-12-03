@@ -77,13 +77,13 @@ describe('runPressBacklogExtraction', () => {
 
   it('screens stored text for free and records the reason; catch-up reaches back no further than Oct 10', async () => {
     const rows = [
-      { source_url: 'https://example.com/hotel', source_id: null, headline: 'Hotel group signs partnership agreement', body_text: 'luxury rooms and dining', published_at: base.pubDate, feed: 'PR_Newswire_APAC', source: 'prnewswire' },
+      { source_url: 'https://example.com/hotel', source_id: null, headline: 'Acme announces termination of license agreement with Beta', body_text: '', published_at: base.pubDate, feed: 'PR_Newswire_APAC', source: 'prnewswire' },
     ];
     const { client, calls } = fakeSupabase({ press_releases: { data: rows } });
     const out = await runPressBacklogExtraction(client, 'k', { dryRun: false, since: '2026-01-01', spendSource: 'press-backlog' });
     expect(out.candidates).toBe(0);
     const upd = calls.find(c => c.table === 'press_releases' && c.op === 'update');
-    expect(upd?.args[0]).toMatchObject({ processed: true, processing_notes: 'stored screen: keyword' });
+    expect(upd?.args[0]).toMatchObject({ processed: true, processing_notes: 'stored screen: title_termination' });
     const gte = calls.find(c => c.table === 'press_releases' && c.op === 'gte');
     expect(String(gte?.args[1])).toMatch(/^2026-10-10/);
   });
@@ -93,5 +93,33 @@ describe('runPressBacklogExtraction', () => {
     const out = await runPressBacklogExtraction(client, 'k', { dryRun: true });
     expect(out.candidates).toBe(0);
     expect(out.errors[0]).toMatch(/boom/);
+  });
+});
+
+describe('summary-only extraction below 75 (Dec 3 regression)', () => {
+  it('is inserted as a pending row, not discarded', async () => {
+    jest.resetModules();
+    const create = jest.fn().mockResolvedValue({
+      content: [{ type: 'text', text: JSON.stringify({
+        licensor: 'Innogen Pharmaceuticals', licensee: 'Arcera Life Sciences', asset_name: 'efsubaglutide', modality: 'peptide',
+        indication_category: 'metabolic', phase_at_signing: 'approved', deal_type: 'license', exclusivity: 'exclusive',
+        upfront_usd: null, milestones_total_usd: null, total_deal_value_usd: null, confidence_score: 55,
+      }) }],
+    });
+    jest.doMock('@anthropic-ai/sdk', () => jest.fn().mockImplementation(() => ({ messages: { create } })));
+    const mod = await import('@/lib/ingestion/press-releases');
+    const funnelMod = await import('@/lib/ingestion/funnel');
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('blocked', { status: 403 }));
+    const { client } = fakeSupabase({ deals: { data: null }, radar_sync_cursors: { data: null } });
+    const funnel = new funnelMod.FunnelCounter();
+    const r = await mod.processPressCandidate(client, 'k', {
+      ...base, title: 'Innogen Pharmaceuticals Enters into Licensing Agreement with Arcera Life Sciences',
+      description: 'Innogen Pharmaceuticals and Arcera Life Sciences entered into an exclusive licensing agreement for efsubaglutide in the Middle East.',
+    }, { funnel, dryRun: true });
+    fetchSpy.mockRestore();
+    expect(create).toHaveBeenCalled();
+    expect(r).toMatchObject({ calledModel: true, extracted: true, inserted: true });
+    expect(funnel.get('dry_run_would_insert')).toBe(1);
+    expect(funnel.get('confidence_gate')).toBe(0);
   });
 });

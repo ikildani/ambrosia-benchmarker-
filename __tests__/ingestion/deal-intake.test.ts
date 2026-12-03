@@ -12,7 +12,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { countedAttempts, documentText, evidenceSupported, withinLookupWindow } from '@/lib/ingestion/flag-fixer';
 import { lookupPrimaryCandidates, partyStem, rankEdgarHits, scoreWireRow, searchName } from '@/lib/ingestion/primary-lookup';
-import { isRunStoppingError, rankStoredRows, storedRowScreen, type StoredReleaseRow } from '@/lib/ingestion/press-releases';
+import { isRunStoppingError, pressConfidenceGate, rankStoredRows, storedRowScreen, type StoredReleaseRow } from '@/lib/ingestion/press-releases';
 import { eftsSearch } from '@/lib/ingestion/edgar-fts';
 
 describe('evidenceSupported (Dec 2 2026 matcher)', () => {
@@ -135,15 +135,21 @@ describe('stored-row extraction screen', () => {
     headline: 'Kaigene Enters into Exclusive Global Licensing Agreement with Celltrion', body_text: 'antibody for autoimmune disease; upfront and milestone payments', published_at: '2026-10-23T00:00:00Z', ...over,
   });
 
-  it('keeps a licensing release and drops non-deal titles and non-life-science items', () => {
+  it('keeps a licensing release; drops only non-deal titles, missing links, and long non-life-science bodies', () => {
     expect(storedRowScreen(row({}))).toEqual({ keep: true });
     expect(storedRowScreen(row({ headline: 'Company announces termination of license agreement' })).keep).toBe(false);
-    expect(storedRowScreen(row({ feed: 'PR_Newswire_APAC', headline: 'Hotel group signs partnership agreement', body_text: 'luxury rooms and dining' })).keep).toBe(false);
     expect(storedRowScreen(row({ source_url: 'urn:press:abc' })).keep).toBe(false);
+    const longHotel = 'The hotel group signs a partnership agreement covering luxury rooms, dining and spa venues. '.repeat(5);
+    expect(storedRowScreen(row({ feed: 'PR_Newswire_APAC', headline: 'Hotel group signs partnership agreement', body_text: longHotel }))).toEqual({ keep: false, reason: 'body_no_life_science' });
   });
 
-  it('judges rows from dropped feeds with the generic news keywords', () => {
-    expect(storedRowScreen(row({ source: 'news', feed: 'FierceBiotech', headline: 'Shionogi to buy F2G for $800M upfront', body_text: 'antifungal drug olorofim' })).keep).toBe(true);
+  it('Dec 3 regression: a trade-press headline with an empty or short summary goes to the model', () => {
+    // Closed as "stored screen: body_no_life_science" by the first catch-up run.
+    expect(storedRowScreen(row({ source: 'news', feed: 'BioWorld_Deals', headline: 'Zymeworks and Roche sign deal for T-cell engager ZW-209', body_text: '' }))).toEqual({ keep: true });
+    expect(storedRowScreen(row({ source: 'news', feed: 'BioWorld_Deals', headline: 'Zymeworks and Roche sign deal for T-cell engager ZW-209', body_text: null }))).toEqual({ keep: true });
+    // No feed-keyword re-screen: rows of dropped feeds (FierceBiotech) are judged too.
+    expect(storedRowScreen(row({ source: 'news', feed: 'FierceBiotech', headline: 'Shionogi to buy F2G for $800M upfront', body_text: 'antifungal' }))).toEqual({ keep: true });
+    expect(storedRowScreen(row({ source: 'globenewswire', feed: 'GlobeNewswire_MA', headline: 'PAI Pharma Acquires Nexus Pharmaceuticals', body_text: 'Expanding portfolio' }))).toEqual({ keep: true });
   });
 
   it('ranks issuer releases before trade press, newest first', () => {
@@ -159,6 +165,19 @@ describe('stored-row extraction screen', () => {
     expect(isRunStoppingError(new Error('429 {"message":"Daily AI budget reached (background $6.01 of $6.00); resumes 00:00 UTC"}'))).toBe(true);
     expect(isRunStoppingError(new Error('400 Your credit balance is too low to access the Anthropic API'))).toBe(true);
     expect(isRunStoppingError(new Error('no JSON object in the model reply'))).toBe(false);
+  });
+});
+
+describe('pressConfidenceGate', () => {
+  it('a summary-only deal below 75 (down to 30) is inserted pending with a review note, never dropped', () => {
+    expect(pressConfidenceGate(55, false)).toEqual({ floor: 30, insert: true, needsReview: true });
+    expect(pressConfidenceGate(30, false).insert).toBe(true);
+    expect(pressConfidenceGate(29, false).insert).toBe(false);
+  });
+  it('an article-backed deal keeps the 60 floor; 75+ needs no review note', () => {
+    expect(pressConfidenceGate(59, true).insert).toBe(false);
+    expect(pressConfidenceGate(65, true)).toEqual({ floor: 60, insert: true, needsReview: true });
+    expect(pressConfidenceGate(80, false)).toEqual({ floor: 30, insert: true, needsReview: false });
   });
 });
 
