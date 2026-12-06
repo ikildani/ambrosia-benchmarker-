@@ -369,14 +369,30 @@ export function isPdf(url: string, contentType: string | null): boolean {
   return /application\/pdf/i.test(contentType ?? '') || /\.pdf(?:$|[?#])/i.test(url);
 }
 
-async function fetchDocument(url: string): Promise<string | null> {
+/** Shortest page text accepted as a primary document. */
+export const MIN_DOCUMENT_CHARS = 400;
+
+export interface FetchedDocument { text: string | null; reason: string | null }
+
+/**
+ * Fetch a primary document as plain text, with the reason when it could not be read (Dec 6 2026).
+ * The reason used to be dropped, so a whole host refusing us (newswire pages from our servers) looked
+ * like "deferred" forever with nothing in the data saying why.
+ */
+export async function fetchDocumentDetailed(url: string, fetcher: typeof fetchWithTimeout = fetchWithTimeout): Promise<FetchedDocument> {
+  let res: Response;
   try {
-    const res = await fetchWithTimeout(url, {
+    res = await fetcher(url, {
       timeoutMs: 20_000,
       headers: { 'User-Agent': 'Solidus research@ambrosiaventures.co', Accept: 'text/html,application/xhtml+xml,text/plain,application/pdf' },
     });
-    if (!res.ok) return null;
-    let text: string;
+  } catch (e) {
+    const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    return { text: null, reason: /abort/i.test(msg) ? 'timeout after 20s' : `network error (${msg.slice(0, 80)})` };
+  }
+  if (!res.ok) return { text: null, reason: `HTTP ${res.status}` };
+  let text: string;
+  try {
     if (isPdf(url, res.headers.get('content-type'))) {
       // Nov 23 2026: exchange citations are PDFs; reading them as HTML gave binary noise and
       // every exchange-sourced row failed the verbatim-evidence check.
@@ -387,13 +403,14 @@ async function fetchDocument(url: string): Promise<string | null> {
     } else {
       text = documentText(await res.text());
     }
-    return text.length >= 400 ? text : null;
-  } catch {
-    return null;
+  } catch (e) {
+    return { text: null, reason: `unreadable body (${String(e).slice(0, 80)})` };
   }
+  if (text.length < MIN_DOCUMENT_CHARS) return { text: null, reason: `page text ${text.length} chars (under ${MIN_DOCUMENT_CHARS})` };
+  return { text, reason: null };
 }
 
-async function extractTerms(anthropic: Anthropic, deal: FlaggedDeal, url: string, text: string): Promise<ExtractedTerms | null> {
+export async function extractTerms(anthropic: Anthropic, deal: FlaggedDeal, url: string, text: string): Promise<ExtractedTerms | null> {
   const record = {
     licensor: deal.licensor_name, licensee: deal.licensee_name, asset: deal.asset_name, deal_type: deal.deal_type,
     announced_date: deal.announced_date, upfront_usd: deal.upfront_usd, milestones_total_usd: deal.milestones_total_usd,
@@ -537,20 +554,31 @@ type BareOutcome =
   | { kind: 'rejected'; dealId: string; reason: string }
   | { kind: 'unresolved'; dealId: string; reason: string; attempt: number; retryOn: string };
 
+export type CandidateTerms =
+  | { terms: ExtractedTerms; url: string }
+  | { terms: null; reason: string; fetched: boolean; fetchFailures: string[] };
+
 /** Fetch each candidate in turn and keep the first extraction whose quotes are in the fetched text. */
-async function termsFromCandidates(anthropic: Anthropic, deal: FlaggedDeal, candidates: string[], max = 3): Promise<{ terms: ExtractedTerms; url: string } | { terms: null; reason: string; fetched: boolean }> {
+async function termsFromCandidates(anthropic: Anthropic, deal: FlaggedDeal, candidates: string[], max = 3): Promise<CandidateTerms> {
   let reason = candidates.length === 0 ? 'no primary source (SEC, exchange, newswire or company site) found' : 'primary source did not describe this deal';
   let fetched = false;
+  const fetchFailures: string[] = [];
   for (const candidate of candidates.slice(0, max)) {
-    const text = await fetchDocument(candidate);
-    if (!text) { reason = `could not fetch ${candidate}`; continue; }
+    const doc = await fetchDocumentDetailed(candidate);
+    if (!doc.text) {
+      const why = `${hostOf(candidate) ?? candidate}: ${doc.reason}`;
+      fetchFailures.push(why);
+      reason = `could not fetch ${candidate} (${doc.reason})`;
+      continue;
+    }
+    const text = doc.text;
     fetched = true;
     const t = await extractTerms(anthropic, deal, candidate, text);
     if (!t || !t.same_deal) { reason = `primary source ${candidate} did not describe this deal`; continue; }
     if (!evidenceSupported(t.evidence, text)) { reason = `extraction from ${candidate} was not supported by the document text`; continue; }
     return { terms: t, url: candidate };
   }
-  return { terms: null, reason, fetched };
+  return { terms: null, reason, fetched, fetchFailures };
 }
 
 async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perplexityApiKey: string | null, deal: FlaggedDeal): Promise<BareOutcome> {
@@ -687,8 +715,30 @@ export interface PrimaryVerifyResult {
   lookedUp?: number;
   /** Trade-press rows with no primary document found yet: left pending, looked up again later. */
   noPrimary?: number;
+  /** Rows flagged because their cited document stayed unfetchable (FETCH_DEFERRAL_CAP). Also counted in flagged. */
+  fetchExhausted?: number;
+  /** Why documents could not be fetched this run, by "host: reason" (e.g. "www.prnewswire.com: HTTP 403"). */
+  fetchFailures?: Record<string, number>;
   flaggedDeals: Array<{ id: string; label: string; reason: string }>;
   errors: string[];
+}
+
+/**
+ * Deferral cap (Dec 6 2026). A pending row whose cited document cannot be fetched used to be re-stamped
+ * every 12 hours forever: 51 PR Newswire rows from the Dec 3 catch-up sat pending with no reason recorded,
+ * while the same pages fetched fine from a workstation. Each deferral is now logged with its reason
+ * (remediation_log issue 'pending_fetch_deferred'), and after FETCH_DEFERRAL_CAP.attempts deferrals spread
+ * over at least FETCH_DEFERRAL_CAP.minDays the row is flagged, so the flag-fixer's lookup and its
+ * reject-after-3-attempts rule decide it instead.
+ */
+export const FETCH_DEFERRAL_CAP = { attempts: 6, minDays: 3 } as const;
+export const FETCH_DEFERRED_ISSUE = 'pending_fetch_deferred';
+
+/** True when this deferral (the one being recorded now) exhausts the cap, given the earlier deferral rows. */
+export function fetchDeferralExhausted(prior: Array<{ created_at: string | null }>, now = Date.now(), cap = FETCH_DEFERRAL_CAP): boolean {
+  if (prior.length + 1 < cap.attempts) return false;
+  const first = Math.min(...prior.map(r => (r.created_at ? Date.parse(r.created_at) : NaN)).filter(Number.isFinite));
+  return Number.isFinite(first) && now - first >= cap.minDays * 86_400_000;
 }
 
 /**
@@ -750,7 +800,11 @@ export async function verifyPendingFromPrimary(
         // answer 403): the same release is usually the issuer's SEC exhibit or another wire's copy.
         const lookup = await lookupPrimaryCandidates(supabase, deal);
         const more = primaryCandidates(lookup.urls, parties).filter(u => !candidates.includes(u));
-        if (more.length > 0) found = await termsFromCandidates(anthropic, deal, more, 2);
+        if (more.length > 0) {
+          const firstFailures = found.fetchFailures;
+          found = await termsFromCandidates(anthropic, deal, more, 2);
+          if (!found.terms) found = { ...found, fetchFailures: [...firstFailures, ...found.fetchFailures] };
+        }
       }
       if (found.terms) {
         const outcome = await applyTerms(supabase, deal, found.terms, found.url, PENDING_MODE);
@@ -758,10 +812,24 @@ export async function verifyPendingFromPrimary(
         continue;
       }
       const stamp = new Date().toISOString();
+      for (const f of found.fetchFailures) result.fetchFailures = { ...result.fetchFailures, [f]: (result.fetchFailures?.[f] ?? 0) + 1 };
       if (!found.fetched) {
-        await supabase.from('deals').update({ verify_attempted_at: stamp }).eq('id', deal.id);
-        result.deferred++;
-        continue;
+        const why = found.fetchFailures.join('; ') || found.reason;
+        const { data: prior } = await supabase.from('remediation_log').select('created_at')
+          .eq('cron_source', PRIMARY_VERIFY_SOURCE).eq('issue_type', FETCH_DEFERRED_ISSUE).eq('deal_id', deal.id).limit(50);
+        const priorRows = (prior ?? []) as Array<{ created_at: string | null }>;
+        await log(supabase, FETCH_DEFERRED_ISSUE, deal.id, `deferral ${priorRows.length + 1}: ${why}`, null, false, PRIMARY_VERIFY_SOURCE);
+        if (!fetchDeferralExhausted(priorRows)) {
+          await supabase.from('deals').update({
+            verify_attempted_at: stamp,
+            // One note on the first deferral; later ones are in remediation_log only, so the note does not grow every 12 hours.
+            ...(priorRows.length === 0 ? { verification_notes: appendVerificationNote(deal.verification_notes, `[${today()} primary-verify: deferred, ${why}]`) } : {}),
+          }).eq('id', deal.id);
+          result.deferred++;
+          continue;
+        }
+        found = { ...found, reason: `cited document unfetchable after ${priorRows.length + 1} attempts over ${FETCH_DEFERRAL_CAP.minDays}+ days (${why})` };
+        result.fetchExhausted = (result.fetchExhausted ?? 0) + 1;
       }
       await supabase.from('deals').update({
         verification_status: 'flagged',
