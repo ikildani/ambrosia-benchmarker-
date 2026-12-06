@@ -240,7 +240,7 @@ export async function GET(request: NextRequest) {
     inserted: result.verified,
     errors: result.errors,
     parameters: {
-      primaryVerify: primary ? { attempted: primary.attempted, verified: primary.verified, duplicates: primary.duplicates, flagged: primary.flagged, deferred: primary.deferred, errors: primary.errors.length } : null,
+      primaryVerify: primary ? { attempted: primary.attempted, verified: primary.verified, duplicates: primary.duplicates, flagged: primary.flagged, deferred: primary.deferred, noPrimary: primary.noPrimary ?? 0, lookedUp: primary.lookedUp ?? 0, fetchExhausted: primary.fetchExhausted ?? 0, fetchFailures: primary.fetchFailures ?? {}, errors: primary.errors.length } : null,
       perplexity: !perplexityKeyConfigured ? 'not_configured' : pxDown ? 'down' : perplexityMarkedDown ? `marked_down_until_${perplexityMarkedDown}` : 'up',
       maxDeals: 50, timeBudgetMs: 250_000, sourceBackfillSlots: 15, sourceUrlsAdded: result.sourceUrlsAdded, reverified: result.reverified, regressions: result.regressions, rolesSwapped: result.rolesSwapped, dealStatus: statusResult ? { checked: statusResult.checked, updated: statusResult.updated, byStatus: statusResult.byStatus, errors: statusResult.errors.length } : null, flagFix: flagFix ? { attempted: flagFix.attempted, fixed: flagFix.fixed, duplicates: flagFix.duplicates, unresolved: flagFix.unresolved, errors: flagFix.errors.length } : null },
     notes: result.regressions > 0 ? `BACKTEST: ${result.regressions} previously verified row(s) no longer hold` : undefined,
