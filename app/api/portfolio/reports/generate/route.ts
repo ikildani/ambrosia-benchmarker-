@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { requireTeamMember } from '@/lib/portfolio/auth';
-import { isScalePlus } from '@/lib/portfolio/feature-gates';
+import { canUseFeature } from '@/lib/portfolio/feature-gates';
 import { createServiceClient } from '@/lib/supabase/server';
 import { generateReportHTML } from '@/lib/report';
 import { renderPDFBuffer } from '@/lib/report/server-renderer';
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     // Fetch team to check tier and get branding
     const { data: team, error: teamError } = await supabase
       .from('teams')
-      .select('name, logo_url, primary_color, secondary_color, disclaimer_text, portfolio_sub_tier')
+      .select('name, logo_url, primary_color, secondary_color, disclaimer_text, portfolio_tier')
       .eq('id', teamId)
       .single();
 
@@ -42,8 +42,8 @@ export async function POST(request: NextRequest) {
       return apiError('Team not found', 404);
     }
 
-    if (!isScalePlus(team.portfolio_sub_tier)) {
-      return apiError('White-label reports require Scale or Enterprise tier', 403);
+    if (!canUseFeature(team.portfolio_tier, 'white_label')) {
+      return apiError('White-label reports require a portfolio license', 403);
     }
 
     const body = await request.json();

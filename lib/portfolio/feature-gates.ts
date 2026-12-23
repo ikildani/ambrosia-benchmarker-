@@ -21,16 +21,11 @@ export function hasPortfolioFeature(
   return TIER_RANK[currentTier] >= TIER_RANK[requiredTier];
 }
 
-export function isScalePlus(tier: PortfolioSubTier | null): boolean {
-  return hasPortfolioFeature(tier, 'scale');
-}
-
-export function isEnterprise(tier: PortfolioSubTier | null): boolean {
-  return hasPortfolioFeature(tier, 'enterprise');
-}
-
+// Source of truth is the published comparison on /portfolio: every license includes every
+// platform capability. Tiers differ by seats and analyst hours; Enterprise adds the strategy
+// call and the advisory discount. Change that page and this list together.
 export const PORTFOLIO_FEATURES: PortfolioFeature[] = [
-  // Growth (all tiers)
+  // Every license
   { key: 'admin_dashboard', label: 'Admin Dashboard', description: 'Real-time activity feed and seat management', minTier: 'growth' },
   { key: 'pipeline_tracker', label: 'Pipeline Tracker', description: 'Cross-portfolio deal pipeline tracking', minTier: 'growth' },
   { key: 'quarterly_report', label: 'Quarterly Report', description: 'Portfolio benchmarking report', minTier: 'growth' },
@@ -38,18 +33,22 @@ export const PORTFOLIO_FEATURES: PortfolioFeature[] = [
   { key: 'audit_logs', label: 'Audit Logs', description: 'Compliance-grade activity logs', minTier: 'growth' },
   { key: 'custom_dpa', label: 'Custom DPA', description: 'Data processing agreement', minTier: 'growth' },
   { key: 'deal_alerts', label: 'Deal Alerts', description: 'Configurable deal alert feeds', minTier: 'growth' },
-
-  // Scale+ only
-  { key: 'white_label', label: 'White-Label Reports', description: 'Fund-branded report generation', minTier: 'scale' },
-  { key: 'comp_library', label: 'Shared Comp Library', description: 'Team-scoped saved comp sets', minTier: 'scale' },
-  { key: 'slack_integration', label: 'Slack & Teams', description: 'Webhook-based notifications', minTier: 'scale' },
-  { key: 'playbook_library', label: 'Negotiation Playbook Library', description: 'Curated term sheet templates', minTier: 'scale' },
+  { key: 'white_label', label: 'White-Label Reports', description: 'Fund-branded report generation', minTier: 'growth' },
+  { key: 'comp_library', label: 'Shared Comp Library', description: 'Team-scoped saved comp sets', minTier: 'growth' },
+  { key: 'slack_integration', label: 'Slack & Teams', description: 'Webhook-based notifications', minTier: 'growth' },
+  { key: 'playbook_library', label: 'Negotiation Playbook Library', description: 'Curated term sheet templates', minTier: 'growth' },
 
   // Enterprise only
   { key: 'strategy_call', label: 'Strategy Call', description: 'Quarterly call with Managing Partner', minTier: 'enterprise' },
   { key: 'advisory_rates', label: 'Advisory Preferred Rates', description: '15% off advisory engagements', minTier: 'enterprise' },
   { key: 'strategic_assessment', label: 'Strategic Assessment', description: '2-hr assessment per portfolio co', minTier: 'enterprise' },
 ];
+
+/** Does this license include the feature? Unknown keys are denied. */
+export function canUseFeature(tier: PortfolioSubTier | null | undefined, key: string): boolean {
+  const feature = PORTFOLIO_FEATURES.find(f => f.key === key);
+  return !!feature && hasPortfolioFeature(tier ?? null, feature.minTier);
+}
 
 export function getAvailableFeatures(tier: PortfolioSubTier | null): PortfolioFeature[] {
   if (!tier) return [];

@@ -19,35 +19,30 @@ import {
   X,
   Crown,
   ArrowLeft,
-  Lock,
   BookOpen,
   GitBranch,
 } from 'lucide-react';
-import type { PortfolioSubTier } from '@/types/tier';
-import { isScalePlus } from '@/lib/portfolio/feature-gates';
 import NotificationBell from '@/components/portfolio/NotificationBell';
 
 interface NavItem {
   href: string;
   icon: typeof LayoutDashboard;
   label: string;
-  minTier?: PortfolioSubTier;
-  badge?: string;
 }
 
 const allNavItems: NavItem[] = [
   { href: '/portfolio/admin', icon: LayoutDashboard, label: 'Dashboard' },
   { href: '/portfolio/admin/members', icon: Users, label: 'Members & Seats' },
-  { href: '/portfolio/admin/partner-matching', icon: Users, label: 'Partner Matching', minTier: 'growth' },
-  { href: '/portfolio/admin/comp-library', icon: Library, label: 'Comp Library', minTier: 'scale' },
-  { href: '/portfolio/admin/playbooks', icon: BookOpen, label: 'Playbooks', minTier: 'scale', badge: 'Scale+' },
+  { href: '/portfolio/admin/partner-matching', icon: Users, label: 'Partner Matching' },
+  { href: '/portfolio/admin/comp-library', icon: Library, label: 'Comp Library' },
+  { href: '/portfolio/admin/playbooks', icon: BookOpen, label: 'Playbooks' },
   { href: '/portfolio/admin/alerts', icon: Bell, label: 'Deal Alerts' },
-  { href: '/portfolio/admin/reports', icon: FileBarChart, label: 'Reports', minTier: 'scale', badge: 'Scale+' },
+  { href: '/portfolio/admin/reports', icon: FileBarChart, label: 'Reports' },
   { href: '/portfolio/admin/audit', icon: Shield, label: 'Audit Log' },
-  { href: '/portfolio/admin/office-hours', icon: Clock, label: 'Office Hours', minTier: 'growth' },
-  { href: '/portfolio/admin/pipeline', icon: GitBranch, label: 'Deal Pipeline', minTier: 'growth' },
+  { href: '/portfolio/admin/office-hours', icon: Clock, label: 'Office Hours' },
+  { href: '/portfolio/admin/pipeline', icon: GitBranch, label: 'Deal Pipeline' },
   { href: '/portfolio/admin/analyst-hours', icon: Clock, label: 'Analyst Hours' },
-  { href: '/portfolio/admin/api-docs', icon: Code, label: 'API Docs', minTier: 'growth' },
+  { href: '/portfolio/admin/api-docs', icon: Code, label: 'API Docs' },
   { href: '/portfolio/admin/settings', icon: Settings, label: 'Settings' },
 ];
 
@@ -138,26 +133,6 @@ export default function PortfolioAdminLayoutClient({
           {allNavItems.map((item) => {
             const isActive = pathname === item.href ||
               (item.href !== '/portfolio/admin' && pathname.startsWith(item.href));
-            const isLocked = item.minTier && !isScalePlus(portfolioSubTier) && item.minTier !== 'growth';
-            const isEnterpriseLocked = item.minTier === 'enterprise' && portfolioSubTier !== 'enterprise';
-            const locked = isLocked || isEnterpriseLocked;
-
-            if (locked) {
-              const requiredTier = item.minTier === 'enterprise' ? 'Enterprise' : 'Scale';
-              return (
-                <div
-                  key={item.href}
-                  className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-slate-600 cursor-not-allowed group relative"
-                >
-                  <item.icon className="w-4 h-4" />
-                  <span className="flex-1">{item.label}</span>
-                  <Lock className="w-3 h-3 text-slate-600" aria-label={`Requires ${requiredTier} tier`} />
-                  <div className="absolute left-full ml-2 hidden group-hover:block bg-slate-800 text-slate-300 text-xs px-2.5 py-1.5 rounded-lg whitespace-nowrap border border-slate-700 shadow-lg z-50">
-                    Requires {item.minTier === 'enterprise' ? 'Enterprise' : 'Scale'} tier
-                  </div>
-                </div>
-              );
-            }
 
             return (
               <Link
@@ -172,11 +147,6 @@ export default function PortfolioAdminLayoutClient({
               >
                 <item.icon className="w-4 h-4" />
                 <span className="flex-1">{item.label}</span>
-                {item.badge && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-500/10 text-teal-400 font-medium">
-                    {item.badge}
-                  </span>
-                )}
               </Link>
             );
           })}

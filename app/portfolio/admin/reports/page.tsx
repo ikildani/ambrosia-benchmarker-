@@ -4,14 +4,14 @@ import { useState } from 'react';
 import { FileBarChart, Download, Palette, Clock, Lock, ArrowUpRight, AlertCircle, Check } from 'lucide-react';
 import { HelpTooltip } from '@/components/portfolio';
 import { useAuth } from '@/contexts/AuthContext';
-import { isScalePlus } from '@/lib/portfolio/feature-gates';
+import { canUseFeature } from '@/lib/portfolio/feature-gates';
 
 export default function ReportsPage() {
   const { portfolioSubTier } = useAuth();
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  const hasAccess = isScalePlus(portfolioSubTier);
+  const hasAccess = canUseFeature(portfolioSubTier, 'white_label');
 
   if (!hasAccess) {
     return (
@@ -21,13 +21,13 @@ export default function ReportsPage() {
         </div>
         <h1 className="text-2xl font-bold text-white mb-3">White-Label Reports</h1>
         <p className="text-slate-400 mb-6">
-          Fund-branded report generation is available on the Scale and Enterprise tiers. Upgrade to generate deal reports with your fund&apos;s logo, colors, and disclaimer.
+          Fund-branded report generation is included in every portfolio license. Contact us to generate deal reports with your fund&apos;s logo, colors, and disclaimer.
         </p>
         <a
-          href="mailto:info@ambrosiaventures.co?subject=Portfolio%20License%20Upgrade%20%E2%80%94%20Scale%20Tier"
+          href="mailto:info@ambrosiaventures.co?subject=Portfolio%20License"
           className="inline-flex items-center gap-2 bg-teal-500 hover:bg-teal-600 text-white px-6 py-3 rounded-xl text-sm font-semibold transition-colors"
         >
-          Upgrade to Scale <ArrowUpRight className="w-4 h-4" />
+          Contact us <ArrowUpRight className="w-4 h-4" />
         </a>
       </div>
     );

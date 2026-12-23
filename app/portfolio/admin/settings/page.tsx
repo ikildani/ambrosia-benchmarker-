@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Settings, Palette, Upload, MessageSquare, Save, Check, Lock, AlertCircle, Zap, Key, Shield, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { isScalePlus, isEnterprise } from '@/lib/portfolio/feature-gates';
+import { canUseFeature } from '@/lib/portfolio/feature-gates';
 
 interface TeamSettings {
   name: string;
@@ -33,8 +33,8 @@ export default function SettingsPage() {
   const [registeringSso, setRegisteringSso] = useState(false);
   const [ssoRegisterResult, setSsoRegisterResult] = useState<{ success: boolean; message: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const hasSlack = isScalePlus(portfolioSubTier);
-  const hasSso = isEnterprise(portfolioSubTier);
+  const hasSlack = canUseFeature(portfolioSubTier, 'slack_integration');
+  const hasSso = canUseFeature(portfolioSubTier, 'sso_saml');
 
   useEffect(() => {
     fetch('/api/portfolio/teams')
@@ -300,12 +300,12 @@ export default function SettingsPage() {
             Slack / Teams Integration
             {!hasSlack && (
               <span className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-400 font-medium">
-                <Lock className="w-3 h-3" /> Scale+
+                <Lock className="w-3 h-3" /> Portfolio license
               </span>
             )}
           </h2>
           {!hasSlack && (
-            <p className="text-xs text-slate-500 mt-1">Requires Scale tier</p>
+            <p className="text-xs text-slate-500 mt-1">Requires a portfolio license</p>
           )}
         </div>
 
@@ -367,12 +367,12 @@ export default function SettingsPage() {
               Single Sign-On (SSO)
               {!hasSso && (
                 <span className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-400 font-medium">
-                  <Lock className="w-3 h-3" /> Enterprise
+                  <Lock className="w-3 h-3" /> Portfolio license
                 </span>
               )}
             </h2>
             {!hasSso ? (
-              <p className="text-xs text-slate-500 mt-1">SSO requires Enterprise tier</p>
+              <p className="text-xs text-slate-500 mt-1">SSO requires a portfolio license</p>
             ) : (
               <p className="text-xs text-slate-500 mt-1">Configure SAML-based single sign-on for your team</p>
             )}

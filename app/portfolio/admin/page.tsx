@@ -67,7 +67,6 @@ interface ChecklistItem {
   label: string;
   completed: boolean;
   href: string;
-  scaleOnly?: boolean;
 }
 
 function OnboardingChecklist({ onboarding, onDismiss }: {
@@ -104,13 +103,11 @@ function OnboardingChecklist({ onboarding, onDismiss }: {
       label: 'Set up Slack notifications',
       completed: onboarding.hasSlack,
       href: '/portfolio/admin/settings',
-      scaleOnly: true,
     },
   ];
 
-  const visibleItems = items.filter(item => !item.scaleOnly || onboarding.tier === 'scale');
-  const completedCount = visibleItems.filter(i => i.completed).length;
-  const totalCount = visibleItems.length;
+  const completedCount = items.filter(i => i.completed).length;
+  const totalCount = items.length;
   const progressPercent = Math.round((completedCount / totalCount) * 100);
 
   return (
@@ -139,7 +136,7 @@ function OnboardingChecklist({ onboarding, onDismiss }: {
       </div>
 
       <div className="space-y-2">
-        {visibleItems.map((item) => (
+        {items.map((item) => (
           <a
             key={item.key}
             href={item.href}
@@ -153,11 +150,6 @@ function OnboardingChecklist({ onboarding, onDismiss }: {
             <span className={item.completed ? 'text-slate-500 line-through' : 'text-slate-200'}>
               {item.label}
             </span>
-            {item.scaleOnly && (
-              <span className="text-[10px] uppercase tracking-wider text-indigo-400/60 bg-indigo-500/10 px-1.5 py-0.5 rounded ml-auto">
-                Scale+
-              </span>
-            )}
           </a>
         ))}
       </div>
