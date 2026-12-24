@@ -1222,8 +1222,13 @@ export interface PressBacklogResult {
  * is ~$0.01 on the press-releases new-deal slice. Stops after 3 extraction errors in a row
  * (budget exhausted, API down): those rows stay unprocessed for the next run.
  */
-/** Earliest date the catch-up reaches back to: the forward-test window opens Oct 10 2026. */
-export const CATCH_UP_FLOOR = '2026-10-10';
+/**
+ * Earliest date the catch-up reaches back to. Dec 24 2026: moved from Oct 10 (the forward-test window)
+ * to Sep 1. Rows stored Sep 1 - Oct 9 hit the same credit outage and were never judged: 452 deal-flagged
+ * wire releases in September and Oct 1-9's share of 211 in October, Alector/Genentech (Oct 5) and
+ * Asieris/Theramex (Oct 7) among them. A 40-deal recall sample found both missing for this reason alone.
+ */
+export const CATCH_UP_FLOOR = '2026-09-01';
 
 export async function runPressBacklogExtraction(
   supabase: SupabaseClient,

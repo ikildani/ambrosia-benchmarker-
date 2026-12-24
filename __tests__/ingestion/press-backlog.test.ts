@@ -75,7 +75,7 @@ describe('runPressBacklogExtraction', () => {
     expect(calls.some(c => c.table === 'press_releases' && c.op === 'like' && c.args[1] === 'http%')).toBe(true);
   });
 
-  it('screens stored text for free and records the reason; catch-up reaches back no further than Oct 10', async () => {
+  it('screens stored text for free and records the reason; catch-up reaches back no further than Sep 1', async () => {
     const rows = [
       { source_url: 'https://example.com/hotel', source_id: null, headline: 'Acme announces termination of license agreement with Beta', body_text: '', published_at: base.pubDate, feed: 'PR_Newswire_APAC', source: 'prnewswire' },
     ];
@@ -85,7 +85,7 @@ describe('runPressBacklogExtraction', () => {
     const upd = calls.find(c => c.table === 'press_releases' && c.op === 'update');
     expect(upd?.args[0]).toMatchObject({ processed: true, processing_notes: 'stored screen: title_termination' });
     const gte = calls.find(c => c.table === 'press_releases' && c.op === 'gte');
-    expect(String(gte?.args[1])).toMatch(/^2026-10-10/);
+    expect(String(gte?.args[1])).toMatch(/^2026-09-01/);
   });
 
   it('a read failure returns cleanly with the error', async () => {

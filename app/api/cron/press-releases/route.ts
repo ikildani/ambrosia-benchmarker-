@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
     // ?backfill=true&months=24 pages the feeds that support paging.
     // One-off catch-up (Dec 2 2026), stored rows only:
     //   ?since=2026-10-10&spend=backlog&skip_fetch=true&max_items=150
-    // since= reaches back to 2026-10-10 at most; spend=backlog charges the press catch-up allowance
+    // since= reaches back to 2026-09-01 at most (CATCH_UP_FLOOR); spend=backlog charges the press catch-up allowance
     // (lib/ai/spend-guard.ts AI_BACKLOG_PRESS_USD) instead of the live newswire slice.
     const searchParams = request.nextUrl.searchParams;
     const skipFetch = searchParams.get('skip_fetch') === 'true';
