@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { DueDiligencePanel } from './DueDiligencePanel';
+import { trialSourceLink, type TrialSourceFields } from '@/lib/trials/source-link';
 
 interface AssetDetail {
   comparables?: { n: number; relaxation: string; insufficient_comps: boolean; min_comps: number; excluded_approved_ma: number };
@@ -379,7 +380,15 @@ function OverviewTab({ data }: { data: AssetDetail }) {
                     {trial.enrollment_count ? ` · ${(trial.enrollment_count as number).toLocaleString()} enrolled` : ''}
                   </p>
                 </div>
-                <a href={`https://clinicaltrials.gov/study/${trial.nct_id}`} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-semibold" onClick={e => e.stopPropagation()}>CT.gov</a>
+                {(() => {
+                  const src = trialSourceLink(trial as unknown as TrialSourceFields);
+                  return (
+                    <div className="shrink-0 text-right">
+                      {src.href && <a href={src.href} target="_blank" rel="noopener noreferrer" className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-semibold" onClick={e => e.stopPropagation()}>{src.registerName}</a>}
+                      {src.attribution && <p className="text-[10px] text-slate-500 dark:text-slate-400">{src.attribution}</p>}
+                    </div>
+                  );
+                })()}
               </div>
             ))}
           </div>

@@ -16,6 +16,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { resolveUserTier } from '@/lib/auth/tier-check';
 import { isUuid } from '@/app/api/radar/_lib/radar-api';
+import { trialSourceLink, type TrialSourceFields } from '@/lib/trials/source-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,23 @@ interface TimelineEvent {
 }
 
 type Row = Record<string, unknown>;
+
+/** Migration 216 source columns; the selects below retry without them if absent. */
+const SOURCE_COLUMNS = 'registry, source_url, data_source, source_register, ictrp_processed_date';
+
+/** Registry link for a trial row, plus the WHO ICTRP attribution appended to the detail when required. */
+function trialSource(trial: Row): { url: string | undefined; suffix: string } {
+  const src = trialSourceLink(trial as unknown as TrialSourceFields);
+  return { url: src.href ?? undefined, suffix: src.attribution ? ` · ${src.attribution}` : '' };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function withSourceColumns(run: (cols: string) => PromiseLike<{ data: any; error: any }>): Promise<{ data: Row[] | null }> {
+  const full = await run(`, ${SOURCE_COLUMNS}`);
+  if (!full.error || !/column/i.test(String(full.error.message ?? ''))) return { data: full.data as Row[] | null };
+  const base = await run('');
+  return { data: base.data as Row[] | null };
+}
 
 function isoDate(v: unknown): string | null {
   if (!v) return null;
@@ -69,11 +87,11 @@ export async function GET(request: NextRequest) {
 
     const [trialsRes, snapshotsRes, signalsRes, catalystsRes] = await Promise.all([
       nctIds.length > 0
-        ? supabase
+        ? withSourceColumns(cols => supabase
             .from('company_trials')
-            .select('nct_id, trial_title, phase, status, start_date, primary_completion_date, last_update_posted')
+            .select(`nct_id, trial_title, phase, status, start_date, primary_completion_date, last_update_posted${cols}`)
             .in('nct_id', nctIds.slice(0, 200))
-            .order('primary_completion_date', { ascending: true })
+            .order('primary_completion_date', { ascending: true }))
         : Promise.resolve({ data: [] as Row[] }),
       supabase
         .from('asset_signal_snapshots')
@@ -101,15 +119,16 @@ export async function GET(request: NextRequest) {
 
     for (const trial of (trialsRes.data || []) as Row[]) {
       const nct = String(trial.nct_id);
+      const src = trialSource(trial);
       const pcd = isoDate(trial.primary_completion_date);
       if (pcd) {
         events.push({
           date: pcd,
           type: 'trial_completion',
           title: `Primary completion: ${nct}`,
-          detail: `${trial.trial_title || 'Trial'} — ${String(trial.phase || 'unknown phase').replace(/_/g, ' ')} (${String(trial.status || 'unknown status').replace(/_/g, ' ')})`,
+          detail: `${trial.trial_title || 'Trial'} — ${String(trial.phase || 'unknown phase').replace(/_/g, ' ')} (${String(trial.status || 'unknown status').replace(/_/g, ' ')})${src.suffix}`,
           nct_id: nct,
-          url: `https://clinicaltrials.gov/study/${nct}`,
+          url: src.url,
         });
       }
       const start = isoDate(trial.start_date);
@@ -118,9 +137,9 @@ export async function GET(request: NextRequest) {
           date: start,
           type: 'trial_start',
           title: `Trial started: ${nct}`,
-          detail: `${trial.trial_title || 'Trial'} — ${String(trial.phase || 'unknown phase').replace(/_/g, ' ')}`,
+          detail: `${trial.trial_title || 'Trial'} — ${String(trial.phase || 'unknown phase').replace(/_/g, ' ')}${src.suffix}`,
           nct_id: nct,
-          url: `https://clinicaltrials.gov/study/${nct}`,
+          url: src.url,
         });
       }
     }
@@ -220,14 +239,14 @@ export async function GET(request: NextRequest) {
     horizon.setUTCDate(horizon.getUTCDate() + 90);
 
     const { data: trials } = allNct.length > 0
-      ? await supabase
+      ? await withSourceColumns(cols => supabase
           .from('company_trials')
-          .select('nct_id, trial_title, phase, primary_completion_date')
+          .select(`nct_id, trial_title, phase, primary_completion_date${cols}`)
           .in('nct_id', allNct)
           .gte('primary_completion_date', today)
           .lte('primary_completion_date', horizon.toISOString().slice(0, 10))
           .order('primary_completion_date', { ascending: true })
-          .limit(60)
+          .limit(60))
       : { data: [] as Row[] };
 
     const events: TimelineEvent[] = [];
@@ -238,9 +257,9 @@ export async function GET(request: NextRequest) {
         date: String(trial.primary_completion_date),
         type: 'trial_completion',
         title: `${a.asset_name} — ${trial.nct_id}`,
-        detail: `${trial.trial_title || ''} (${String(trial.phase || 'unknown').replace(/_/g, ' ')})`,
+        detail: `${trial.trial_title || ''} (${String(trial.phase || 'unknown').replace(/_/g, ' ')})${trialSource(trial).suffix}`,
         nct_id: String(trial.nct_id),
-        url: `https://clinicaltrials.gov/study/${trial.nct_id}`,
+        url: trialSource(trial).url,
         asset_id: a.id,
         asset_name: a.asset_name,
         company_name: a.company_name,

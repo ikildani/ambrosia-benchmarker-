@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import type { TrialRow, CatalystRow } from './types';
 import { SectionCard, ExternalLink, EmptyState, btnGhost } from './ui';
 import { label, fmtDate, fmtNum } from './format';
+import { trialSourceLink } from '@/lib/trials/source-link';
 
 const PAGE = 10;
 
@@ -24,6 +25,18 @@ export interface DisclosureSummary {
   stage_detail: string | null;
 }
 
+/** Trial id linked to its registry record; WHO ICTRP rows carry the attribution WHO's terms require. */
+function TrialIdCell({ trial }: { trial: TrialRow }) {
+  const src = trialSourceLink(trial);
+  return (
+    <>
+      {src.href ? <ExternalLink href={src.href}>{src.label}</ExternalLink> : <span>{src.label}</span>}
+      {src.registerName !== 'CT.gov' && <span className="block font-sans text-[10px] text-neutral-500">{src.registerName}</span>}
+      {src.attribution && <span className="block font-sans text-[10px] text-neutral-500 dark:text-neutral-400">{src.attribution}</span>}
+    </>
+  );
+}
+
 export function TrialsTable({ trials, catalysts, disclosure }: { trials: TrialRow[]; catalysts: CatalystRow[]; disclosure?: DisclosureSummary | null }) {
   const [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(trials.length / PAGE));
@@ -31,7 +44,7 @@ export function TrialsTable({ trials, catalysts, disclosure }: { trials: TrialRo
   const upcoming = catalysts.filter(c => c.date >= new Date().toISOString().slice(0, 10));
 
   return (
-    <SectionCard id="trials" title="Clinical program" meta={<span>{trials.length} trial{trials.length === 1 ? '' : 's'} linked by NCT</span>}>
+    <SectionCard id="trials" title="Clinical program" meta={<span>{trials.length} trial{trials.length === 1 ? '' : 's'} linked by registry id</span>}>
       {upcoming.length > 0 && (
         <div className="mb-4">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Catalyst timeline</h3>
@@ -73,7 +86,7 @@ export function TrialsTable({ trials, catalysts, disclosure }: { trials: TrialRo
               <caption className="sr-only">Registry trials for this asset</caption>
               <thead>
                 <tr className="border-b border-neutral-200 text-left text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
-                  <th scope="col" className="py-2 pr-3">NCT</th>
+                  <th scope="col" className="py-2 pr-3">Trial id</th>
                   <th scope="col" className="py-2 pr-3">Phase</th>
                   <th scope="col" className="py-2 pr-3">Status</th>
                   <th scope="col" className="py-2 pr-3">Primary completion</th>
@@ -86,7 +99,7 @@ export function TrialsTable({ trials, catalysts, disclosure }: { trials: TrialRo
               <tbody>
                 {rows.map(t => (
                   <tr key={t.nct_id} className="border-b border-neutral-100 align-top dark:border-neutral-800/70">
-                    <td className="py-2 pr-3 font-mono"><ExternalLink href={`https://clinicaltrials.gov/study/${t.nct_id}`}>{t.nct_id}</ExternalLink>{t.registry && t.registry !== 'ctgov' && <span className="block text-[10px] text-neutral-500">{t.registry}</span>}</td>
+                    <td className="py-2 pr-3 font-mono"><TrialIdCell trial={t} /></td>
                     <td className="py-2 pr-3 text-neutral-700 dark:text-neutral-300">{label(t.phase)}</td>
                     <td className={`py-2 pr-3 ${STATUS_TONE[t.status || ''] ?? 'text-neutral-600 dark:text-neutral-300'}`}>{(t.status || 'unknown').replace(/_/g, ' ')}</td>
                     <td className="py-2 pr-3 font-mono tabular-nums text-neutral-700 dark:text-neutral-300">{fmtDate(t.primary_completion_date)}</td>
