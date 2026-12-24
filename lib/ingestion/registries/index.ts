@@ -38,7 +38,7 @@ import { inferIndicationFromConditions, inferModalityFromIntervention } from '@/
 import { normalizeInterventionName } from '@/lib/ingestion/ctgov-sweep';
 import { escapeLikePattern } from '@/lib/radar/signal-detection';
 import { readSyncCursor, writeSyncCursor } from '@/lib/radar/sync-cursor';
-import type { RegistryAdapter, RegistryId, RegistryRecord, SponsorClass } from './types';
+import type { AdapterRegistryId, RegistryAdapter, RegistryId, RegistryRecord, SponsorClass } from './types';
 import { NotImplementedError, RegistryUnavailableError } from './types';
 import { companyTrialKey, isDrugTrial, nctIdsOf, primaryIntervention, uniq } from './shared';
 
@@ -60,12 +60,12 @@ import { crisAdapter } from './cris';
 import { euctrAdapter } from './euctr';
 
 export { companyTrialKey } from './shared';
-export type { RegistryAdapter, RegistryId, RegistryRecord } from './types';
+export type { AdapterRegistryId, IctrpOnlyRegistryId, RecordProvenance, RegistryAdapter, RegistryId, RegistryRecord } from './types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyRegistryAdapter = RegistryAdapter<any>;
 
-export const REGISTRY_ADAPTERS: Record<RegistryId, AnyRegistryAdapter> = {
+export const REGISTRY_ADAPTERS: Record<AdapterRegistryId, AnyRegistryAdapter> = {
   ctis: ctisAdapter,
   isrctn: isrctnAdapter,
   anzctr: anzctrAdapter,
@@ -86,8 +86,8 @@ export const REGISTRY_ADAPTERS: Record<RegistryId, AnyRegistryAdapter> = {
 
 export function getRegistryAdapter(id: string | null | undefined): AnyRegistryAdapter | null {
   if (!id) return null;
-  const key = id.toLowerCase().replace(/-/g, '_') as RegistryId;
-  return REGISTRY_ADAPTERS[key] ?? null;
+  const key = id.toLowerCase().replace(/-/g, '_') as AdapterRegistryId;
+  return Object.prototype.hasOwnProperty.call(REGISTRY_ADAPTERS, key) ? REGISTRY_ADAPTERS[key] : null;
 }
 
 export function listRegistryAdapters(): AnyRegistryAdapter[] {
@@ -310,7 +310,7 @@ export async function resolveSponsorCompany(
   const row: Record<string, unknown> = {
     name: display,
     name_variations: uniq([name, display]),
-    data_sources: [`registry:${record.registry}`],
+    data_sources: record.provenance?.source === 'ictrp' ? [`registry:${record.registry}`, 'ictrp'] : [`registry:${record.registry}`],
     actively_acquiring: false,
     hq_country: country,
     hq_region: country ? deriveRegion(country) : null,
@@ -351,6 +351,23 @@ export interface IngestOptions {
 
 const CHUNK = 50;
 
+/**
+ * Source / attribution columns (migration 216) written on every registry_trials and
+ * company_trials row. Direct adapter fetches write data_source = null, so a later
+ * direct fetch of a trial first loaded from WHO ICTRP takes over its attribution.
+ */
+export const PROVENANCE_COLUMNS = ['data_source', 'source_register', 'ictrp_processed_date', 'ictrp_batch_id'] as const;
+
+export function provenanceColumns(r: RegistryRecord): Record<(typeof PROVENANCE_COLUMNS)[number], string | null> {
+  const p = r.provenance;
+  return {
+    data_source: p?.source ?? null,
+    source_register: p?.source_register ?? null,
+    ictrp_processed_date: p?.processed_date ?? null,
+    ictrp_batch_id: p?.batch_id ?? null,
+  };
+}
+
 function toRegistryTrialRow(r: RegistryRecord, mapped: { companyTrialId: string | null; status: string }) {
   return {
     registry: r.registry,
@@ -377,6 +394,7 @@ function toRegistryTrialRow(r: RegistryRecord, mapped: { companyTrialId: string 
     fetched_at: new Date().toISOString(),
     mapped_company_trial_id: mapped.companyTrialId,
     map_status: mapped.status,
+    ...provenanceColumns(r),
   };
 }
 
@@ -411,6 +429,9 @@ function toCompanyTrialRow(r: RegistryRecord, company: ResolvedCompany) {
     lead_sponsor_name: r.sponsor_name,
     lead_sponsor_class: r.sponsor_type,
     study_type: r.study_type,
+    // migration 216 columns (dropped automatically if absent)
+    source_url: r.source_url || null,
+    ...provenanceColumns(r),
   };
 }
 
@@ -490,7 +511,7 @@ export async function ingestRegistryRecords(
     const rows = chunk.map(({ record, company }) => toCompanyTrialRow(record, company));
     const { data, error, droppedColumns } = await upsertTolerant(
       supabase, 'company_trials', rows, 'company_id,nct_id', 'id, nct_id',
-      ['registry', 'lead_sponsor_name', 'lead_sponsor_class', 'study_type', 'why_stopped'],
+      ['registry', 'lead_sponsor_name', 'lead_sponsor_class', 'study_type', 'why_stopped', 'source_url', ...PROVENANCE_COLUMNS],
     );
     for (const c of droppedColumns) if (!result.droppedColumns.includes(c)) result.droppedColumns.push(c);
     if (error) {
@@ -557,7 +578,7 @@ export async function ingestRegistryRecords(
   for (let i = 0; i < unique.length; i += CHUNK) {
     const chunk = unique.slice(i, i + CHUNK);
     const rows = chunk.map(r => toRegistryTrialRow(r, outcome.get(companyTrialKey(r.registry, r.registry_id)) ?? { companyTrialId: null, status: 'unmapped' }));
-    const { data, error, droppedColumns } = await upsertTolerant(supabase, 'registry_trials', rows, 'registry,registry_id', 'id', ['map_status', 'study_type', 'mapped_company_trial_id']);
+    const { data, error, droppedColumns } = await upsertTolerant(supabase, 'registry_trials', rows, 'registry,registry_id', 'id', ['map_status', 'study_type', 'mapped_company_trial_id', ...PROVENANCE_COLUMNS]);
     for (const c of droppedColumns) if (!result.droppedColumns.includes(c)) result.droppedColumns.push(c);
     if (error) result.errors.push(`registry_trials upsert (chunk ${i / CHUNK}): ${error}`);
     else result.stored += data.length || chunk.length;
