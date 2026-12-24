@@ -48,6 +48,7 @@ import { Pagination } from './Pagination';
 import { SearchBox } from './SearchBox';
 import { SaveViewDialog, ViewSwitcher, type SaveViewInput } from './ViewSwitcher';
 import { BTN_GHOST, BTN_SECONDARY, FOCUS_RING, PANEL, Pill, cn } from './ui';
+import { AdvisoryHandoff } from '@/components/advisory/AdvisoryHandoff';
 
 const SORT_LABELS: Record<SortKey, string> = {
   fit: 'Best fit',
@@ -524,6 +525,10 @@ export function RadarShell() {
                 onPrev={onPrev}
                 loading={loading}
               />
+            )}
+
+            {hasRows && feed.status === 'ready' && (
+              <AdvisoryHandoff placement="radar_feed" className="mt-4" />
             )}
           </section>
           </div>

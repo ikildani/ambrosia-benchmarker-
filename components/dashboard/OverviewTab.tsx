@@ -5,6 +5,7 @@ import ActivityHeatmap from './ActivityHeatmap';
 import InsightsSummary from './InsightsSummary';
 import MomentumIndicators from './MomentumIndicators';
 import type { UserTier } from '@/types/tier';
+import { AdvisoryHandoff } from '@/components/advisory/AdvisoryHandoff';
 
 const DealQuery = dynamic(() => import('../DealQuery'), { ssr: false });
 const DealsToWatchTeaser = dynamic(() => import('./DealsToWatchTeaser'), { ssr: false });
@@ -214,6 +215,9 @@ const OverviewTab = React.memo(function OverviewTab({
           </div>
         </div>
       </div>
+
+      {/* Advisory handoff: fills the third column beside Subscription */}
+      <AdvisoryHandoff placement="dashboard" variant="card" className="md:col-span-2 lg:col-span-1 self-start" />
 
       {/* Smart Insights - Full Width */}
       <div className="md:col-span-2 lg:col-span-3">
