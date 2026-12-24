@@ -73,9 +73,9 @@ function ratio(a: unknown, b: unknown): number | null {
 
 export const SCORECARD_METRICS: readonly ScorecardMetricSpec[] = [
   // ── accuracy ─────────────────────────────────────────────────────────
-  { key: 'audit_owner', dimension: 'accuracy', label: 'Owner correct in human audit of the top of the list', poor: 0.8, target: 0.98,
+  { key: 'audit_owner', dimension: 'accuracy', label: 'Owner correct in independent audit of the top of the list (cited evidence)', poor: 0.8, target: 0.98,
     value: s => num(s.audit_owner_share), sample: s => num(s.audit_owner_n) ?? 0, minSample: 50, format: 'pct' },
-  { key: 'audit_availability', dimension: 'accuracy', label: 'Availability correct in human audit', poor: 0.7, target: 0.95,
+  { key: 'audit_availability', dimension: 'accuracy', label: 'Availability correct in independent audit (cited evidence)', poor: 0.7, target: 0.95,
     value: s => num(s.audit_availability_share), sample: s => num(s.audit_availability_n) ?? 0, minSample: 50, format: 'pct' },
   { key: 'top500_originator', dimension: 'accuracy', label: 'Top 500 owned by the originator', poor: 0.6, target: 0.98,
     value: s => num(s.top500_originator_share), format: 'pct' },
