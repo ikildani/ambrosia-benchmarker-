@@ -45,6 +45,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { pgArrayLiteral } from '@/lib/radar/pg-array';
+import { isTargetSymbolCode } from '@/lib/radar/drug-name';
 import { readSyncCursor, writeSyncCursor } from '@/lib/radar/sync-cursor';
 import type { PartnershipBasis, PartnershipSourcesChecked } from '@/lib/radar/types';
 
@@ -301,7 +302,13 @@ const CODE_RE = /\b([a-z]{1,6})[-\s]?(\d{2,6}[a-z0-9]{0,3})\b/gi;
 
 export function codeTokens(name: string): Set<string> {
   const out = new Set<string>();
-  for (const m of (name || '').matchAll(CODE_RE)) out.add(`${m[1]}${m[2]}`.toLowerCase());
+  for (const m of (name || '').matchAll(CODE_RE)) {
+    const token = `${m[1]}${m[2]}`.toLowerCase();
+    // A gene / target symbol ("CD40", "IL23", "CLDN18") names a target, not a drug: the MSK
+    // gemcitabine + anti-CD40 row matched Ankyra's "CD40 agonist monoclonal antibody" deal on it.
+    if (isTargetSymbolCode(token)) continue;
+    out.add(token);
+  }
   return out;
 }
 
@@ -1021,6 +1028,9 @@ function isMissingFunction(message: string | undefined): boolean {
  * only when it was never checked, carries no legacy deal_ids, and its
  * company has no deal as licensor, no trial row on its NCTs with a
  * collaborator or another company, and no licensing / m&a press mention.
+ * Migration 214: and its program has no deal-ledger link. radar_link_deals clears
+ * partnership_checked_at on programs that gain a link; the stamp used to close them as unpartnered
+ * at once when the row's own company was not the deal's licensor_id (607 rows on Dec 24 2026).
  */
 export function isStampEligible(input: {
   partnershipCheckedAt: string | null;
@@ -1028,9 +1038,12 @@ export function isStampEligible(input: {
   licensorDealCount: number;
   collaboratorTrialRows: number;
   pressMentions: number;
+  /** radar_deal_program_links rows on the asset's program_key. */
+  ledgerLinks?: number;
 }): boolean {
   if (input.partnershipCheckedAt) return false;
   if ((input.dealIds ?? []).length > 0) return false;
+  if ((input.ledgerLinks ?? 0) > 0) return false;
   return input.licensorDealCount === 0 && input.collaboratorTrialRows === 0 && input.pressMentions === 0;
 }
 
