@@ -27,6 +27,7 @@ import {
   MAX_CANDIDATES,
   CANDIDATE_FLOOR,
   anchorToken,
+  companyAnchorToken,
   isUuid,
   normalizeAssetName,
   normalizeCompanyName,
@@ -204,7 +205,16 @@ async function fetchCompanyPool(supabase: EntityClient, raw: string, key: string
   const trimmed = raw.trim();
   if (trimmed) filters.push(`name_variations.cs.{${orValue(trimmed)}}`);
   if (!filters.length) return [];
-  const rows = await runCompanyPool(supabase, filters);
+  let rows = await runCompanyPool(supabase, filters);
+  // The longest token is often a generic word ("pharmaceuticals"); its 300 rows by data quality can
+  // miss the exact row ("Shanghai Bao Pharmaceuticals Co., Ltd." resolved to "Shanghai
+  // Pharmaceuticals", Dec 2026). Pull a second pool by the most distinctive token and merge.
+  const distinct = companyAnchorToken(key);
+  if (distinct && distinct !== anchor) {
+    const seen = new Set(rows.map(r => r.id));
+    const more = await runCompanyPool(supabase, [`name.ilike.${orValue(`%${escapeLike(distinct)}%`)}`]);
+    rows = [...rows, ...more.filter(r => !seen.has(r.id))];
+  }
   if (rows.length || anchor.length < 5) return rows;
   // A typo inside the anchor token ("Pfizzer", "Kyowa Kirinn") leaves the pool
   // empty; widen to the anchor's 4-character stem anywhere in the name plus the

@@ -208,3 +208,42 @@ export function anchorToken(normalized: string): string {
   }
   return best;
 }
+
+/**
+ * Words that say what kind of company it is, not which one: not a pool anchor (companyAnchorToken).
+ */
+const GENERIC_COMPANY_WORDS = new Set([
+  'pharmaceutical', 'pharmaceuticals', 'pharma', 'pharmaceutics', 'therapeutic', 'therapeutics', 'bio',
+  'bioscience', 'biosciences', 'biotech', 'biotechnology', 'biotechnologies', 'biopharma', 'biopharmaceutical',
+  'biopharmaceuticals', 'biologic', 'biologics', 'biomedical', 'biomedicine', 'science', 'sciences', 'medical',
+  'medicine', 'medicines', 'laboratory', 'laboratories', 'labs', 'lab', 'health', 'healthcare', 'life',
+  'lifesciences', 'holding', 'holdings', 'group', 'international', 'global', 'research', 'technology',
+  'technologies', 'development', 'innovation', 'innovations', 'drug', 'drugs', 'and', 'of', 'the',
+]);
+
+/** Places that open many company names; a poor anchor for a database pool (not ignored by the guard). */
+const COMMON_PLACE_WORDS = new Set([
+  'shanghai', 'beijing', 'jiangsu', 'zhejiang', 'suzhou', 'hangzhou', 'guangzhou', 'shenzhen', 'chengdu',
+  'nanjing', 'wuhan', 'tianjin', 'sichuan', 'shandong', 'guangdong', 'hubei', 'hunan', 'chongqing', 'xiamen',
+  'qilu', 'hong', 'kong', 'korea', 'korean', 'japan', 'china', 'chinese', 'america', 'american', 'usa', 'europe',
+  'european', 'india', 'indian', 'canada', 'australia', 'germany', 'france', 'swiss', 'uk',
+]);
+
+function distinctTokens(normalized: string): string[] {
+  return normalized.split(' ').filter(t => t.length > 0 && !GENERIC_COMPANY_WORDS.has(t));
+}
+
+/**
+ * The pool anchor for a company name: its longest token that is neither a generic company word nor
+ * a common place, else anchorToken. "shanghai bao pharmaceuticals" anchors on "bao", so the exact row
+ * is in the pool instead of 300 "...pharmaceuticals" rows ranked by data quality (Dec 2026: the deal
+ * licensor "Shanghai Bao Pharmaceuticals Co., Ltd." resolved to "Shanghai Pharmaceuticals").
+ */
+export function companyAnchorToken(normalized: string): string {
+  let best = '';
+  for (const t of distinctTokens(normalized)) {
+    if (COMMON_PLACE_WORDS.has(t)) continue;
+    if (t.length > best.length) best = t;
+  }
+  return best.length >= 3 ? best : anchorToken(normalized);
+}

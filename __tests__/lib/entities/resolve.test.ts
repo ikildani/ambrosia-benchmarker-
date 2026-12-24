@@ -335,3 +335,20 @@ describe('resolveCompany — folded duplicates (companies.merged_into)', () => {
     expect(r.match?.id).toBe(UUID.pfizer);
   });
 });
+
+describe('resolveCompany — distinctive pool anchor (migration 214, R6)', () => {
+  const row = (id: string, name: string, q = 50) => ({
+    id, name, name_variations: [name], company_type: null, owner_type: 'industry', hq_country: null, hq_region: null,
+    ticker: null, cik: null, sec_cik: null, website_url: null, data_quality_score: q, total_annual_revenue: null, deals_last_24mo: 0,
+  });
+  const BAO = '00000000-0000-4000-8000-0000000000a2';
+
+  it('the exact row wins over 300 higher-quality "...pharmaceuticals" rows', async () => {
+    const filler = Array.from({ length: 320 }, (_, i) =>
+      row(`00000000-0000-4000-8000-${String(1000 + i).padStart(12, '0')}`, `Filler${i} Pharmaceuticals`, 90));
+    const c = fixtureClient({ companies: [...COMPANIES, row('00000000-0000-4000-8000-0000000000a1', 'Shanghai Pharmaceuticals', 95), ...filler, row(BAO, 'Shanghai Bao Pharmaceuticals Co., Ltd.', 1)] }) as unknown as Parameters<typeof resolveCompany>[0];
+    const r = await resolveCompany(c, { name: 'Shanghai Bao Pharmaceuticals Co., Ltd.' });
+    expect(r.match?.id).toBe(BAO);
+    expect(r.match?.matchedOn).toBe('exact');
+  });
+});
