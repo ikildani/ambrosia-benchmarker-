@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Trials_downloaded_from_ICTRP>
+  <Trial>
+    <TrialID>ChiCTR2400081234</TrialID>
+    <Last_Refreshed_on>9 December 2026</Last_Refreshed_on>
+    <Public_title>示例药物治疗晚期实体瘤的I期研究</Public_title>
+    <Scientific_title><![CDATA[A phase I study of SYN-2001 tablets &amp; friends]]></Scientific_title>
+    <Primary_sponsor>Synthetic Biopharma Co., Ltd.</Primary_sponsor>
+    <Date_registration>05/02/2024</Date_registration>
+    <Date_registration3>20240205</Date_registration3>
+    <Export_date>15/12/2026</Export_date>
+    <Source_Register>ChiCTR</Source_Register>
+    <web_address>https://www.chictr.org.cn/showprojEN.html?proj=999999</web_address>
+    <Recruitment_Status>Recruiting</Recruitment_Status>
+    <Date_enrollement>2024-03-01</Date_enrollement>
+    <Study_type>Interventional study</Study_type>
+    <Phase>Phase 1</Phase>
+    <Countries>China</Countries>
+    <Contact_Firstname>Jane</Contact_Firstname>
+    <Contact_Lastname>Testperson</Contact_Lastname>
+    <Contact_Address>1 Synthetic Road</Contact_Address>
+    <Contact_Email>jane.testperson@example.invalid</Contact_Email>
+    <Contact_Tel>+00 0000 0000</Contact_Tel>
+    <Contact_Affiliation>Synthetic Affiliation</Contact_Affiliation>
+    <Inclusion_Criteria>Adults
+aged 18+</Inclusion_Criteria>
+    <Exclusion_Criteria>None</Exclusion_Criteria>
+    <Condition>Advanced solid tumour</Condition>
+    <Intervention>Experimental group:SYN-2001 tablets 100 mg qd;Control group:Placebo;</Intervention>
+    <Secondary_IDs>NCT06999999</Secondary_IDs>
+    <Source_Support>Synthetic Biopharma Co., Ltd.</Source_Support>
+  </Trial>
+  <Trial>
+    <TrialID>CTRI/2025/01/012345</TrialID>
+    <Last_Refreshed_on>1 December 2026</Last_Refreshed_on>
+    <Public_title>A trial of SYN-77 in type 2 diabetes</Public_title>
+    <Scientific_title>A randomised, double-blind trial of SYN-77, &quot;a novel&quot; agent, in type 2 diabetes</Scientific_title>
+    <Primary_sponsor>Synthetic Laboratories Ltd</Primary_sponsor>
+    <Date_registration>10/01/2025</Date_registration>
+    <Export_date>15/12/2026</Export_date>
+    <Source_Register>CTRI</Source_Register>
+    <web_address>http://ctri.nic.in/Clinicaltrials/pmaindet2.php?trialid=1</web_address>
+    <Recruitment_Status>Not Recruiting</Recruitment_Status>
+    <Study_type>Interventional</Study_type>
+    <Phase>Phase 2/ Phase 3</Phase>
+    <Countries>India</Countries>
+    <Contact_Firstname>Jane</Contact_Firstname>
+    <Contact_Lastname>Testperson</Contact_Lastname>
+    <Contact_Address>1 Synthetic Road</Contact_Address>
+    <Contact_Email>jane.testperson@example.invalid</Contact_Email>
+    <Contact_Tel>+00 0000 0000</Contact_Tel>
+    <Contact_Affiliation>Synthetic Affiliation</Contact_Affiliation>
+    <Inclusion_Criteria>Adults
+aged 18+</Inclusion_Criteria>
+    <Exclusion_Criteria>None</Exclusion_Criteria>
+    <Condition>Health Condition 1: E11- Type 2 diabetes mellitus</Condition>
+    <Intervention>Intervention1: SYN-77: 10 mg once daily oral tablet&lt;br&gt;Comparator Agent: Placebo: matching tablet</Intervention>
+    <results_date_completed>2026-06-30</results_date_completed>
+  </Trial>
+  <Trial>
+    <TrialID>NCT06000001</TrialID>
+    <Primary_sponsor>Example Pharma Inc.</Primary_sponsor>
+    <Export_date>15/12/2026</Export_date>
+    <Source_Register>ClinicalTrials.gov</Source_Register>
+    <Study_type>Interventional</Study_type>
+    <Phase>Phase 2</Phase>
+    <Contact_Firstname>Jane</Contact_Firstname>
+    <Contact_Lastname>Testperson</Contact_Lastname>
+    <Contact_Address>1 Synthetic Road</Contact_Address>
+    <Contact_Email>jane.testperson@example.invalid</Contact_Email>
+    <Contact_Tel>+00 0000 0000</Contact_Tel>
+    <Contact_Affiliation>Synthetic Affiliation</Contact_Affiliation>
+    <Inclusion_Criteria>Adults
+aged 18+</Inclusion_Criteria>
+    <Exclusion_Criteria>None</Exclusion_Criteria>
+    <Intervention>Drug: EXP-101</Intervention>
+  </Trial>
+</Trials_downloaded_from_ICTRP>
