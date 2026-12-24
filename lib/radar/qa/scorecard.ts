@@ -92,7 +92,9 @@ export const SCORECARD_METRICS: readonly ScorecardMetricSpec[] = [
     value: s => num(s.backtest_lift_top_decile), format: 'ratio' },
   { key: 'backtest_auc', dimension: 'ranking', label: 'Discrimination, ROC AUC (backtest)', poor: 0.7, target: 0.92,
     value: s => num(s.backtest_roc_auc), format: 'ratio' },
-  { key: 'forward_top_decile', dimension: 'ranking', label: 'Licensed assets already in the top decile before the deal (live)', poor: 0.1, target: 0.6,
+  // Migration 214f: only programs the feed ranks (industry, not approved/marketed) count; the
+  // all-pairs share is forward_top_decile_share_all and the excluded pairs forward_out_of_scope_n.
+  { key: 'forward_top_decile', dimension: 'ranking', label: 'Licensed pipeline programs already in the top decile before the deal (live)', poor: 0.1, target: 0.6,
     value: s => num(s.forward_top_decile_share), sample: s => num(s.forward_n) ?? 0, minSample: 20, format: 'pct' },
   // ── coverage ─────────────────────────────────────────────────────────
   { key: 'universe_programs', dimension: 'coverage', label: 'Programs in the universe', poor: 100_000, target: 200_000,
