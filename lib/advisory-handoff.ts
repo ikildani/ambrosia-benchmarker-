@@ -66,7 +66,7 @@ export interface AdvisoryHandoffCopy {
 }
 
 const BODY =
-  'Ambrosia Ventures, the advisory practice behind Solidus, will build a sample product view for your market at no cost.';
+  'Ambrosia Ventures, the advisory practice behind Solidus, will build a sample product view for your market within 24 hours, at no cost.';
 
 export const ADVISORY_HANDOFF_COPY: Record<AdvisoryHandoffPlacement, AdvisoryHandoffCopy> = {
   calculator_results: {
@@ -76,7 +76,7 @@ export const ADVISORY_HANDOFF_COPY: Record<AdvisoryHandoffPlacement, AdvisoryHan
   },
   radar_feed: {
     heading: 'Screening assets for an in-licensing mandate?',
-    body: 'Ambrosia Ventures, the advisory practice behind Solidus, will build a sample product view for your target market at no cost.',
+    body: 'Ambrosia Ventures, the advisory practice behind Solidus, will build a sample product view for your target market within 24 hours, at no cost.',
     cta: 'Request a sample view',
   },
   dashboard: {
