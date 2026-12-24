@@ -758,3 +758,41 @@ export function modalityFromGsrsClass(substanceClass: string | null | undefined)
   if (c === 'nucleicacid') return 'oligonucleotide';
   return null;
 }
+
+// ─── Combination names and target symbols (migration 214) ────────────────────
+
+/** Dose units with a denominator ("150 µg/kg", "5 mg/mL") are not combination slashes. */
+const DOSE_RATIO_RE = /\d\s*(mg|µg|μg|mcg|ug|g|ml|iu|units?|kg|m2|m²|cells?|vg|copies|pfu|tcid50)\s*\/\s*(kg|m2|m²|ml|dl|day|d|week|wk|h|hr|dose|eye|vial|l)\b/gi;
+const COMBINATION_RE = /[+,/;&]| and | plus | with |combin|followed by| or |together/i;
+
+/**
+ * Whether an asset name reads as a combination or regimen ("HS-20122+Adbrelimab",
+ * "LONCASTUXIMAB TESIRINE / TRUXIMA / GEMCITABINE / OXALIPLATIN", "IK-175 + nivolumab").
+ * Mirrors public.radar_is_combination_named (migration 214), which radar_refresh_programs uses so a
+ * single-agent row of the same phase is the program's representative.
+ */
+export function isCombinationName(name: string | null | undefined): boolean {
+  return COMBINATION_RE.test((name ?? '').replace(DOSE_RATIO_RE, ''));
+}
+
+/**
+ * Gene and target symbols shaped like development codes ("CD40", "IL23", "CLDN18", "CXCR4").
+ * A shared symbol says two assets hit the same target, not that they are the same drug: the
+ * MSK "anti-CD40 antibody 2141-V11" combination row matched Ankyra's "CD40 agonist monoclonal
+ * antibody" deal on "cd40" (Dec 2026). Prefixes follow radar_asset_identifiers' stop list plus the
+ * target families it lets through (migration 214).
+ */
+export const TARGET_SYMBOL_PREFIX_RE = /^(cd|il|pd|pdl|her|ccr|cxcr|ccl|cxcl|tlr|hla|cldn|gprc|trop|folr|nectin|slc|adam|klk|lrrc|ror|fcgr|gucy|ceacam|tnfrsf|angptl|apoc|pnpla|hsd|siglec|kras|nras|egfr|fgfr|vegf|vegfr|cdk|jak|btk|parp|ctla|lag|tim|ox|cyp|muc|dll|flt|sstr|mmp|bcl|mcl|irak|nlrp|tyk|bmp|tgf|gpr|sglt|dpp|pcsk|apo|lp|trk|ntrk|ret|sirp|cea|glp|gip|igf|tnf|fgf|hpv|hbv|hcv|hiv|cmv|ebv|rsv|hsv|covid|sars)$/i;
+
+/**
+ * True when a code-shaped token ("cd40", "IL-23", "CLDN18", "COVID-19") is a gene / target symbol: a
+ * target-family prefix and a one- or two-digit number without a leading zero (CD antigens up to
+ * CD371 also with three digits), optionally one letter and digit ("IL17A", "CD3E"). Drug codes on the
+ * same letters stay codes: "CD388" (Cidara), "CYP-001" (Cynata), "PD-0332991".
+ */
+export function isTargetSymbolCode(token: string): boolean {
+  const m = (token ?? '').replace(/[-\s]/g, '').match(/^([a-z]+)([1-9]\d{0,2})([a-z]?\d?)$/i);
+  if (!m || !TARGET_SYMBOL_PREFIX_RE.test(m[1])) return false;
+  const n = Number(m[2]);
+  return m[2].length <= 2 || (m[1].toLowerCase() === 'cd' && n <= 371);
+}
