@@ -219,7 +219,12 @@ export async function GET(request: NextRequest) {
   // comparable pool. Run it whenever a verdict changed.
   if (result.verified + result.reverified + result.flagged + (primary ? primary.duplicates + primary.flagged : 0) + acceptResult.fixed + (flagFix ? flagFix.fixed + flagFix.duplicates : 0) > 0 || (statusResult?.updated ?? 0) > 0) {
     const { error: recomputeErr } = await supabase.rpc('recompute_deal_dedupe');
-    if (recomputeErr) console.error('[deal-verification] recompute_deal_dedupe failed:', recomputeErr.message);
+    // Recorded in the run log, not only the console: this failed silently on every run from
+    // Dec 12 to Dec 24 2026 (statement timeout) and no new deal became canonical.
+    if (recomputeErr) {
+      console.error('[deal-verification] recompute_deal_dedupe failed:', recomputeErr.message);
+      result.errors.push(`recompute_deal_dedupe: ${recomputeErr.message}`);
+    }
   }
 
   // Slack: flagged deals and what was done about each. Never a review request.
