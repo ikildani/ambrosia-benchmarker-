@@ -87,11 +87,23 @@ export interface FlaggedDeal {
   source_url: string | null;
   press_release_url: string | null;
   verification_notes: string | null;
+  /** Read since Dec 24 2026 so a re-sourced row is also counted as primary (primaryCitationFields). */
+  source_type?: string | null;
+  source_filing_id?: string | null;
 }
 
 /** Terms the model extracted from a primary document. */
 export interface ExtractedTerms {
   same_deal: boolean;
+  /**
+   * Dec 24 2026: true when the document is the deal's own announcement (the signing press release or
+   * filing, or the agreement itself). A hand check of the backlog dry run found the fixer re-dating
+   * rows to earnings releases and quarterly reports that merely mention the deal (Arcturus/CSL to
+   * 2023-03-28, AC Immune/Takeda to 2025-03-13, Lacerta/Sarepta to 2018-10-24). Such a document can
+   * confirm that the deal exists, but not its date, so it no longer verifies a row (announcementCheck).
+   * Undefined (older callers, tests) is treated as true.
+   */
+  is_announcement?: boolean;
   announced_date: string | null;
   licensor: string | null;
   licensee: string | null;
@@ -109,8 +121,8 @@ export interface ExtractedTerms {
 /** Every outcome carries the deal label and why it was flagged, so the Slack report reads on its own. */
 interface OutcomeContext { label: string; flaggedBecause: string }
 export type FixOutcome = OutcomeContext & (
-  | { kind: 'fixed'; dealId: string; url: string; diff: string[] }
-  | { kind: 'duplicate'; dealId: string; keeperId: string; url: string | null }
+  | { kind: 'fixed'; dealId: string; url: string; diff: string[]; evidence?: string[] }
+  | { kind: 'duplicate'; dealId: string; keeperId: string; url: string | null; evidence?: string[] }
   | { kind: 'rejected'; dealId: string; reason: string }
   | { kind: 'unresolved'; dealId: string; reason: string; attempt: number; retryOn: string });
 
@@ -428,11 +440,12 @@ Document (${url}):
 ${text.slice(0, 30_000)}
 
 Return JSON:
-{"same_deal": boolean, "announced_date": "YYYY-MM-DD"|null, "licensor": string|null, "licensee": string|null, "asset_name": string|null, "deal_type": "license"|"option"|"collaboration"|"acquisition"|"co_development"|"co_promotion"|"other"|null, "upfront_usd": number|null, "milestones_total_usd": number|null, "total_deal_value_usd": number|null, "phase_at_signing": "discovery"|"preclinical"|"phase_1"|"phase_2"|"phase_3"|"approved"|null, "evidence": [string], "notes": string|null}
+{"same_deal": boolean, "is_announcement": boolean, "announced_date": "YYYY-MM-DD"|null, "licensor": string|null, "licensee": string|null, "asset_name": string|null, "deal_type": "license"|"option"|"collaboration"|"acquisition"|"co_development"|"co_promotion"|"other"|null, "upfront_usd": number|null, "milestones_total_usd": number|null, "total_deal_value_usd": number|null, "phase_at_signing": "discovery"|"preclinical"|"phase_1"|"phase_2"|"phase_3"|"approved"|null, "evidence": [string], "notes": string|null}
 
 Rules:
 - same_deal: true only if the document announces the deal between these two companies that the record describes (either role order). A different deal between the same companies is false.
-- announced_date: the dateline of the announcement, not the closing date.
+- is_announcement: true only if this document is the deal's own announcement: the press release or filing that reports the signing (8-K/6-K item 1.01, exchange announcement), or the agreement itself. False for quarterly or annual results, earnings releases, investor updates, closing or milestone news, amendments and any later document that only mentions the deal.
+- announced_date: the dateline of the announcement, not the closing date. When is_announcement is false, give the announcement date only if the document states it explicitly, else null. For an 8-K or 6-K without a press release, use the date the agreement was entered into (the "earliest event reported"), not the filing date.
 - licensor = the party granting rights or being acquired; licensee = the party paying.
 - Money in USD. upfront_usd = cash due at signing/closing (acquisitions: the equity value or per-share cash total the document states). milestones_total_usd = all contingent payments incl. CVRs. total_deal_value_usd = the headline "up to" total. A value the document does not state is null; never compute one it does not give, except total = upfront + milestones when both are stated.
 - Financing deals (royalty purchases, loans) are "other".
@@ -462,7 +475,34 @@ async function log(supabase: SupabaseClient, issueType: string, dealId: string, 
   }).then(() => {}, () => {});
 }
 
-const DEAL_COLUMNS = 'id, licensor_name, licensee_name, asset_name, deal_type, announced_date, upfront_usd, milestones_total_usd, total_deal_value_usd, phase_at_signing, source_url, press_release_url, verification_notes';
+const DEAL_COLUMNS = 'id, licensor_name, licensee_name, asset_name, deal_type, announced_date, upfront_usd, milestones_total_usd, total_deal_value_usd, phase_at_signing, source_url, press_release_url, verification_notes, source_type, source_filing_id';
+
+/** Source types deal_coverage_stats() (migration 148) counts as primary when source_url is set. */
+export const PRIMARY_SOURCE_TYPES = ['sec_8k', 'sec_6k', 'sec_10k', 'sec_10q', 'hkex', 'tdnet', 'asx', 'cninfo', 'mfn', 'dart', 'press_release'] as const;
+
+/**
+ * Columns that make a re-sourced row count as primary in deal_coverage_stats() (Dec 24 2026).
+ * The public count takes source_filing_id, press_release_url, or source_url with a primary source_type.
+ * A 'manual' or 'perplexity_discovery' row re-cited to an SEC filing or exchange PDF set only source_url,
+ * so it became verified without entering the primary count. This adds the SEC accession (parsed from
+ * the Archives path) or the exchange source_type, and never overwrites a value already set. Pure; unit-tested.
+ */
+export function primaryCitationFields(url: string, deal: Pick<FlaggedDeal, 'source_type' | 'source_filing_id'>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const host = hostOf(url) ?? '';
+  const sec = url.match(/sec\.gov\/Archives\/edgar\/data\/\d+\/(\d{10})(\d{2})(\d{6})\//);
+  if (sec && !deal.source_filing_id) out.source_filing_id = `${sec[1]}-${sec[2]}-${sec[3]}`;
+  const typed = (PRIMARY_SOURCE_TYPES as readonly string[]).includes(deal.source_type ?? '');
+  if (!typed) {
+    const exchange: Array<[string, string]> = [['hkexnews.hk', 'hkex'], ['cninfo.com.cn', 'cninfo'], ['sse.com.cn', 'cninfo'], ['szse.cn', 'cninfo'],
+      ['release.tdnet.info', 'tdnet'], ['asx.com.au', 'asx'], ['dart.fss.or.kr', 'dart']];
+    const hit = exchange.find(([h]) => hostMatches(host, h));
+    if (hit) out.source_type = hit[1];
+    else if (sec) out.source_type = /6-?k/i.test(url) ? 'sec_6k' : 'sec_8k';
+    else if (isPressReleaseUrl(url)) out.source_type = 'press_release';
+  }
+  return out;
+}
 
 /**
  * Repair flagged deals from primary sources. Rows the fixer tried in the last
@@ -478,43 +518,50 @@ export async function fixFlaggedDeals(
    */
   perplexityApiKey: string | null,
   anthropicApiKey: string,
-  options?: { maxDeals?: number; timeBudgetMs?: number; retryAfterDays?: number; ids?: string[] },
+  options?: {
+    maxDeals?: number; timeBudgetMs?: number; retryAfterDays?: number; ids?: string[];
+    /** Dec 24 2026: read and extract only; no row, log or ledger write (scripts/flag-backlog.ts). */
+    dryRun?: boolean;
+    /** Injected client (dry runs use an unguarded, cost-capped client so the spend ledger is not written). */
+    anthropic?: Anthropic;
+  },
 ): Promise<FlagFixResult> {
   const start = Date.now();
   const maxDeals = options?.maxDeals ?? 8;
   const budget = options?.timeBudgetMs ?? 240_000;
   const retryAfterDays = options?.retryAfterDays ?? 3;
   const result: FlagFixResult = { attempted: 0, fixed: 0, duplicates: 0, rejected: 0, unresolved: 0, outcomes: [], errors: [] };
-  const anthropic = new Anthropic(withSpendGuard('flag-fixer', { apiKey: anthropicApiKey }));
+  const dry = !!options?.dryRun;
+  const anthropic = options?.anthropic ?? new Anthropic(withSpendGuard('flag-fixer', { apiKey: anthropicApiKey }));
 
   const since = new Date(Date.now() - retryAfterDays * 86_400_000).toISOString();
   const { data: recent } = await supabase.from('remediation_log').select('deal_id')
     .eq('cron_source', FLAG_FIXER_SOURCE).gte('created_at', since).limit(2000);
   const skip = new Set((recent ?? []).map(r => r.deal_id as string));
 
+  // Dec 24 2026: least recently attempted first. The queue used to read the 200 newest rows by
+  // announced_date and then drop every row that was neither primary-cited nor announced in the last
+  // 180 days; only 4 of those 200 qualified, so 1,000+ older flags (167 of them primary-cited rows
+  // flagged by the pre-Dec-3 evidence matcher) were never reached. Every attempt stamps
+  // verify_attempted_at, so the backlog now rotates through every row.
   let query = supabase.from('deals').select(DEAL_COLUMNS)
     .eq('verification_status', 'flagged').eq('is_synthetic', false)
+    .order('verify_attempted_at', { ascending: true, nullsFirst: true })
     .order('announced_date', { ascending: false, nullsFirst: false })
-    // Without a search, only primary-cited rows qualify (about 1 in 9 flagged rows): look deeper.
-    .limit(maxDeals * (perplexityApiKey ? 5 : 50));
+    .limit(maxDeals * 5 + skip.size);
   if (options?.ids?.length) query = query.in('id', options.ids);
   const { data: rows, error } = await query;
   if (error) {
     result.errors.push(`pick: ${error.message}`);
     return result;
   }
-  const queue = (rows ?? [])
-    .filter(r => options?.ids?.length || !skip.has(r.id))
-    // Rows without a primary citation are looked up for free (lib/ingestion/primary-lookup.ts) when
-    // recent; older ones still wait for a paid search, as before, so an outage never spends their attempts.
-    .filter(r => perplexityApiKey || hasPrimaryCitation(r as FlaggedDeal) || withinLookupWindow((r as FlaggedDeal).announced_date))
-    .slice(0, maxDeals) as FlaggedDeal[];
+  const queue = pickQueue((rows ?? []) as FlaggedDeal[], skip, { maxDeals, explicitIds: !!options?.ids?.length });
 
   for (const deal of queue) {
     if (isTimeBudgetExceeded(start, budget)) break;
     result.attempted++;
     try {
-      const outcome = await fixOne(supabase, anthropic, perplexityApiKey, deal);
+      const outcome = await fixOne(supabase, anthropic, perplexityApiKey, deal, dry);
       result.outcomes.push(outcome);
       if (outcome.kind === 'fixed') result.fixed++;
       else if (outcome.kind === 'duplicate') result.duplicates++;
@@ -525,6 +572,17 @@ export async function fixFlaggedDeals(
     }
   }
   return result;
+}
+
+/**
+ * The rows this run attempts. Pure; unit-tested. Rows the fixer tried within retryAfterDays are skipped
+ * unless named explicitly. Dec 24 2026: no row is held back for a paid search any more. Perplexity has
+ * been out since Oct 15 and the free lookup (issuer wire release, a primary-cited twin row, SEC
+ * full-text search from 2001) covers old rows too, so every flag reaches an outcome: corrected and
+ * cited, retired as a duplicate, or rejected after MAX_FIX_ATTEMPTS attempts without a primary document.
+ */
+export function pickQueue(rows: FlaggedDeal[], skip: Set<string>, opts: { maxDeals: number; explicitIds?: boolean }): FlaggedDeal[] {
+  return rows.filter(r => opts.explicitIds || !skip.has(r.id)).slice(0, opts.maxDeals);
 }
 
 /** Label and flag reason for the report: the last verifier or pipeline note on the row. */
@@ -542,21 +600,31 @@ export function hasPrimaryCitation(deal: Pick<FlaggedDeal, 'source_url' | 'press
   return primaryCandidates(urls, { licensor: deal.licensor_name, licensee: deal.licensee_name }).length > 0;
 }
 
-async function fixOne(supabase: SupabaseClient, anthropic: Anthropic, perplexityApiKey: string | null, deal: FlaggedDeal): Promise<FixOutcome> {
+async function fixOne(supabase: SupabaseClient, anthropic: Anthropic, perplexityApiKey: string | null, deal: FlaggedDeal, dry = false): Promise<FixOutcome> {
   const ctx = outcomeContext(deal);
-  const outcome = await fixOneInner(supabase, anthropic, perplexityApiKey, deal);
+  const outcome = await fixOneInner(supabase, anthropic, perplexityApiKey, deal, dry);
   return { ...ctx, ...outcome } as FixOutcome;
 }
 
 type BareOutcome =
-  | { kind: 'fixed'; dealId: string; url: string; diff: string[] }
-  | { kind: 'duplicate'; dealId: string; keeperId: string; url: string | null }
+  | { kind: 'fixed'; dealId: string; url: string; diff: string[]; evidence?: string[] }
+  | { kind: 'duplicate'; dealId: string; keeperId: string; url: string | null; evidence?: string[] }
   | { kind: 'rejected'; dealId: string; reason: string }
   | { kind: 'unresolved'; dealId: string; reason: string; attempt: number; retryOn: string };
 
 export type CandidateTerms =
   | { terms: ExtractedTerms; url: string }
   | { terms: null; reason: string; fetched: boolean; fetchFailures: string[] };
+
+/**
+ * Null when the extraction may verify a row; else why not. A later document that only mentions the
+ * deal (results release, quarterly report) cannot date it, so it is skipped and the next candidate is
+ * tried; if none is the announcement the row stays unresolved and, after MAX_FIX_ATTEMPTS, is rejected.
+ * Pure; unit-tested.
+ */
+export function announcementCheck(t: Pick<ExtractedTerms, 'is_announcement'>): string | null {
+  return t.is_announcement === false ? 'document mentions the deal but is not its announcement (cannot date it)' : null;
+}
 
 /** Fetch each candidate in turn and keep the first extraction whose quotes are in the fetched text. */
 async function termsFromCandidates(anthropic: Anthropic, deal: FlaggedDeal, candidates: string[], max = 3): Promise<CandidateTerms> {
@@ -576,12 +644,14 @@ async function termsFromCandidates(anthropic: Anthropic, deal: FlaggedDeal, cand
     const t = await extractTerms(anthropic, deal, candidate, text);
     if (!t || !t.same_deal) { reason = `primary source ${candidate} did not describe this deal`; continue; }
     if (!evidenceSupported(t.evidence, text)) { reason = `extraction from ${candidate} was not supported by the document text`; continue; }
+    const notAnnouncement = announcementCheck(t);
+    if (notAnnouncement) { reason = `${candidate}: ${notAnnouncement}`; continue; }
     return { terms: t, url: candidate };
   }
   return { terms: null, reason, fetched, fetchFailures };
 }
 
-async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perplexityApiKey: string | null, deal: FlaggedDeal): Promise<BareOutcome> {
+async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perplexityApiKey: string | null, deal: FlaggedDeal, dry = false): Promise<BareOutcome> {
   const parties = { licensor: deal.licensor_name, licensee: deal.licensee_name };
   const existing = [deal.source_url, deal.press_release_url].filter((u): u is string => !!u);
   let candidates = primaryCandidates(existing, parties);
@@ -595,7 +665,7 @@ async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perpl
   if (candidates.length === 0 && perplexityApiKey) candidates = primaryCandidates(await searchPrimary(deal, perplexityApiKey), parties);
   if (candidates.length === 0 && lookupIncomplete && !perplexityApiKey) {
     // The lookup could not finish (database or EDGAR error): not an attempt. Logged so the row rotates.
-    await log(supabase, 'flagged_lookup_deferred', deal.id, 'primary lookup incomplete; retried in 3 days without counting an attempt', null, false);
+    if (!dry) await log(supabase, 'flagged_lookup_deferred', deal.id, 'primary lookup incomplete; retried in 3 days without counting an attempt', null, false);
     return { kind: 'unresolved', dealId: deal.id, reason: 'primary lookup incomplete', attempt: 0, retryOn: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10) };
   }
 
@@ -610,6 +680,7 @@ async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perpl
     const attempt = countedAttempts((priorRows ?? []) as AttemptRow[]) + 1;
     if (attempt >= MAX_FIX_ATTEMPTS) {
       const reason = `no primary document after ${attempt} attempts (${lastReason})`;
+      if (dry) return { kind: 'rejected', dealId: deal.id, reason };
       await supabase.from('deals').update({
         verification_status: 'rejected',
         verified: false,
@@ -620,6 +691,7 @@ async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perpl
       return { kind: 'rejected', dealId: deal.id, reason };
     }
     const retryOn = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    if (dry) return { kind: 'unresolved', dealId: deal.id, reason: lastReason, attempt, retryOn };
     await supabase.from('deals').update({
       verify_attempted_at: new Date().toISOString(),
       verification_notes: appendVerificationNote(deal.verification_notes, `[${today()} flag-and-fix: attempt ${attempt} of ${MAX_FIX_ATTEMPTS}, ${lastReason}; held out of counts, retry ${retryOn}]`),
@@ -628,7 +700,7 @@ async function fixOneInner(supabase: SupabaseClient, anthropic: Anthropic, perpl
     return { kind: 'unresolved', dealId: deal.id, reason: lastReason, attempt, retryOn };
   }
 
-  return applyTerms(supabase, deal, terms, url, FIXER_MODE);
+  return applyTerms(supabase, deal, terms, url, FIXER_MODE, dry);
 }
 
 /** How a successful primary-document check is written: the flag-fixer's wording or the pending verifier's. */
@@ -641,14 +713,17 @@ const PENDING_MODE: ApplyMode = { tag: 'primary-verify', cronSource: PRIMARY_VER
  * The document supports the deal: retire the row as the duplicate of a verified, cited row
  * that already holds it, or correct it from the document, cite it and set it verified.
  */
-async function applyTerms(supabase: SupabaseClient, deal: FlaggedDeal, terms: ExtractedTerms, url: string, mode: ApplyMode): Promise<BareOutcome> {
+async function applyTerms(supabase: SupabaseClient, deal: FlaggedDeal, terms: ExtractedTerms, url: string, mode: ApplyMode, dry = false): Promise<BareOutcome> {
   // Already held by a verified, cited row? Then this one is its duplicate.
   const { data: others } = await supabase.from('deals')
     .select('id, licensor_name, licensee_name, announced_date, upfront_usd, total_deal_value_usd, verification_status, source_url, press_release_url, is_synthetic')
     .or(`licensor_name.ilike.%${likeToken(terms.licensor ?? deal.licensor_name)}%,licensee_name.ilike.%${likeToken(terms.licensor ?? deal.licensor_name)}%`)
     .limit(200);
   const keeper = findKeeper(deal.id, terms, (others ?? []) as CandidateRow[]);
-  if (keeper) return markDuplicate(supabase, deal, keeper.id, url, mode);
+  if (keeper) {
+    if (dry) return { kind: 'duplicate', dealId: deal.id, keeperId: keeper.id, url, evidence: terms.evidence };
+    return markDuplicate(supabase, deal, keeper.id, url, mode);
+  }
 
   const patch: Record<string, unknown> = buildPatch(deal, terms);
   if (rolesReversed(deal, terms)) {
@@ -661,10 +736,12 @@ async function applyTerms(supabase: SupabaseClient, deal: FlaggedDeal, terms: Ex
     });
   }
   const diff = describeDiff(deal, patch).filter(d => !/^(licensor|licensee)_(id|country|region)/.test(d));
+  if (dry) return { kind: 'fixed', dealId: deal.id, url, diff, evidence: terms.evidence };
   const money = ['upfront_usd', 'total_deal_value_usd'].some(k => usd(patch[k] ?? deal[k as keyof FlaggedDeal]) != null);
   const update: Record<string, unknown> = {
     ...patch,
     // A row cited to trade press is re-cited to the primary document (trade press is a lead, not a source).
+    ...primaryCitationFields(isPrimaryUrl(deal.source_url) ? deal.source_url! : url, deal),
     source_url: isPrimaryUrl(deal.source_url) ? deal.source_url : url,
     press_release_url: isPrimaryUrl(deal.press_release_url) ? deal.press_release_url : (isPressReleaseUrl(url) ? url : deal.press_release_url),
     verification_status: 'verified',
@@ -699,6 +776,84 @@ async function markDuplicate(supabase: SupabaseClient, deal: FlaggedDeal, keeper
   }).eq('id', deal.id);
   await log(supabase, mode.duplicateIssue, deal.id, `duplicate of ${keeperId}`, keeperId, false, mode.cronSource);
   return { kind: 'duplicate', dealId: deal.id, keeperId, url };
+}
+
+// ─── Settled flags: retire without a model call (Dec 24 2026) ──────────────
+
+/**
+ * 307 of the 1,270 flagged rows were already settled and only their status said otherwise:
+ * 220 synthetic rows (superseded dedupe copies and the fabricated rows of migrations 051/053) and
+ * 87 real rows whose duplicate_of points at a verified, cited keeper. Both are off every surface
+ * (deals_verified excludes synthetic and duplicate_of rows), and the fixer never selected them
+ * (is_synthetic = false filter) or re-extracted the keeper's deal. They are closed here as
+ * 'rejected', with the reason on the row and in remediation_log. No dedupe group is read, so this
+ * works while recompute_deal_dedupe() is not promoting new rows.
+ */
+export interface SettledRow {
+  id: string;
+  is_synthetic: boolean | null;
+  duplicate_of: string | null;
+  verification_notes: string | null;
+}
+export interface KeeperRow {
+  id: string;
+  verification_status: string | null;
+  is_synthetic: boolean | null;
+  duplicate_of: string | null;
+  source_url: string | null;
+  press_release_url: string | null;
+  source_filing_id: string | null;
+}
+export type SettledAction = 'retire_duplicate' | 'retire_synthetic' | null;
+
+/** What closes a settled flag, or null when the row needs the fixer. Pure; unit-tested. */
+export function settledAction(row: SettledRow, keeper: KeeperRow | null): SettledAction {
+  const keeperHolds = !!keeper && keeper.id !== row.id && keeper.verification_status === 'verified' && !keeper.is_synthetic
+    && !keeper.duplicate_of && !!(keeper.source_url || keeper.press_release_url || keeper.source_filing_id);
+  if (row.duplicate_of && keeperHolds) return 'retire_duplicate';
+  if (row.is_synthetic) return 'retire_synthetic';
+  return null;
+}
+
+export interface SettledResult { scanned: number; retiredDuplicate: number; retiredSynthetic: number; left: number; planned: Array<{ id: string; action: Exclude<SettledAction, null>; keeperId: string | null }>; errors: string[] }
+
+export async function retireSettledFlags(supabase: SupabaseClient, options?: { dryRun?: boolean; max?: number }): Promise<SettledResult> {
+  const dry = !!options?.dryRun;
+  const max = options?.max ?? 500;
+  const out: SettledResult = { scanned: 0, retiredDuplicate: 0, retiredSynthetic: 0, left: 0, planned: [], errors: [] };
+  const { data, error } = await supabase.from('deals').select('id, is_synthetic, duplicate_of, verification_notes')
+    .eq('verification_status', 'flagged').or('is_synthetic.eq.true,duplicate_of.not.is.null').limit(max);
+  if (error) { out.errors.push(`pick: ${error.message}`); return out; }
+  const rows = (data ?? []) as SettledRow[];
+  out.scanned = rows.length;
+  const keeperIds = [...new Set(rows.map(r => r.duplicate_of).filter((x): x is string => !!x))];
+  const keepers = new Map<string, KeeperRow>();
+  for (let i = 0; i < keeperIds.length; i += 200) {
+    const { data: ks, error: kErr } = await supabase.from('deals')
+      .select('id, verification_status, is_synthetic, duplicate_of, source_url, press_release_url, source_filing_id').in('id', keeperIds.slice(i, i + 200));
+    if (kErr) { out.errors.push(`keepers: ${kErr.message}`); return out; }
+    for (const k of (ks ?? []) as KeeperRow[]) keepers.set(k.id, k);
+  }
+  for (const row of rows) {
+    const keeper = row.duplicate_of ? keepers.get(row.duplicate_of) ?? null : null;
+    const action = settledAction(row, keeper);
+    if (!action) { out.left++; continue; }
+    out.planned.push({ id: row.id, action, keeperId: action === 'retire_duplicate' ? keeper!.id : null });
+    if (action === 'retire_duplicate') out.retiredDuplicate++; else out.retiredSynthetic++;
+    if (dry) continue;
+    const note = action === 'retire_duplicate'
+      ? `[${today()} flag-and-fix: retired, duplicate of ${keeper!.id} (verified and cited). Removed from counts.]`
+      : `[${today()} flag-and-fix: retired, synthetic row${row.duplicate_of ? ` superseded by ${row.duplicate_of}` : ''}; never on a public surface.]`;
+    const { error: uErr } = await supabase.from('deals').update({
+      verification_status: 'rejected',
+      verified: false,
+      verification_notes: appendVerificationNote(row.verification_notes, note),
+    }).eq('id', row.id).eq('verification_status', 'flagged');
+    if (uErr) { out.errors.push(`${row.id}: ${uErr.message}`); continue; }
+    await log(supabase, action === 'retire_duplicate' ? 'flagged_duplicate' : 'flagged_retired_synthetic', row.id,
+      action === 'retire_duplicate' ? `duplicate of ${keeper!.id}` : 'synthetic row retired', keeper?.id ?? null, false);
+  }
+  return out;
 }
 
 // ─── Pending deals: verification from the primary document ─────────────────
