@@ -60,6 +60,7 @@ import DrillDownPanel from './results/DrillDownPanel';
 import DealMemoSection from './results/DealMemoSection';
 import ResultsDisclaimer from './results/ResultsDisclaimer';
 import { AdvisoryCTA } from '@/src/components/shared/AdvisoryCTA';
+import { AdvisoryHandoff } from '@/components/advisory/AdvisoryHandoff';
 import { BriefUpsellCTA } from '@/src/components/shared/BriefUpsellCTA';
 import JargonTooltip from './ui/JargonTooltip';
 const ResultsTour = dynamic(() => import('./ResultsTour'), { ssr: false });
@@ -698,7 +699,7 @@ export default function Results({ result, tier = 'free', onUpgrade, onBuyReport,
   const metricTooltips = getMetricTooltips(dealTypeLabels);
   const dtl = dealTypeLabels; // shorthand
   const hasFullAccess = isPro || isReport || isPowerCalc;
-  const { trackProFeatureClick, trackExportAttempted, trackUpgradeCtaClick } = useTracking();
+  const { trackProFeatureClick, trackExportAttempted, trackUpgradeCtaClick, isAuthenticated } = useTracking();
   const [activeTab, setActiveTab] = useState<'summary' | 'analysis' | 'comparables' | 'playbook'>('summary');
   const [scenarioFlip, setScenarioFlip] = useState<{ label: string; field: string; newValue: string; result: CalculationResult } | null>(null);
   const [expandedCard, setExpandedCard] = useState<string | null>(null);
@@ -2736,8 +2737,12 @@ export default function Results({ result, tier = 'free', onUpgrade, onBuyReport,
         {/* Intelligence Brief Upsell (Pro/Report users only) */}
         <BriefUpsellCTA therapeuticArea={fullInputs?.therapeuticArea} indication={fullInputs?.indication} userTier={tier} />
 
-        {/* Advisory CTA */}
-        <AdvisoryCTA therapeuticArea={fullInputs?.therapeuticArea} indication={fullInputs?.indication} />
+        {/* Advisory: signed-in users get the sample-view handoff; anonymous visitors keep the email CTA */}
+        {isAuthenticated ? (
+          <AdvisoryHandoff placement="calculator_results" className="mt-6" />
+        ) : (
+          <AdvisoryCTA therapeuticArea={fullInputs?.therapeuticArea} indication={fullInputs?.indication} />
+        )}
 
         {/* World-Class Disclaimer */}
         <ResultsDisclaimer />

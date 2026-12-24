@@ -21,6 +21,9 @@ const VALID_EVENT_TYPES = [
   'session_ended',
   'profile_updated',
   'preferences_changed',
+  'advisory_handoff_viewed',
+  'advisory_handoff_click',
+  'advisory_handoff_dismissed',
 ] as const;
 
 type EventType = typeof VALID_EVENT_TYPES[number];

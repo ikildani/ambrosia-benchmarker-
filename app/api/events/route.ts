@@ -36,6 +36,11 @@ const VALID_EVENT_TYPES = [
   'partner_expanded',
   'partner_upgrade_cta_clicked',
   'partner_advisory_cta_clicked',
+
+  // Advisory handoff (Solidus -> Ambrosia Ventures sample view)
+  'advisory_handoff_viewed',
+  'advisory_handoff_click',
+  'advisory_handoff_dismissed',
 ] as const;
 
 type EventType = typeof VALID_EVENT_TYPES[number];
