@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { BookOpen, Plus, ChevronDown, ChevronRight, Lock, ArrowUpRight } from 'lucide-react';
 import { HelpTooltip } from '@/components/portfolio';
 import { useAuth } from '@/contexts/AuthContext';
-import { isScalePlus } from '@/lib/portfolio/feature-gates';
+import { canUseFeature } from '@/lib/portfolio/feature-gates';
 import { DEAL_STATS } from '@/lib/config/constants';
 
 interface KeyTerm {
@@ -73,7 +73,7 @@ function formatDealType(dealType: string): string {
   return map[dealType] || dealType.charAt(0).toUpperCase() + dealType.slice(1);
 }
 
-function ScaleGate() {
+function LicenseGate() {
   return (
     <div className="max-w-2xl mx-auto text-center py-20">
       <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-teal-500/10 mb-6">
@@ -81,13 +81,13 @@ function ScaleGate() {
       </div>
       <h1 className="text-2xl font-bold text-white mb-3">Negotiation Playbook Library</h1>
       <p className="text-slate-400 mb-6">
-        The playbook library is available on the Scale and Enterprise tiers. Upgrade to access curated negotiation frameworks and term sheet templates.
+        The playbook library is included in every portfolio license. Contact us to access curated negotiation frameworks and term sheet templates.
       </p>
       <a
-        href="mailto:info@ambrosiaventures.co?subject=Portfolio%20License%20Upgrade%20%E2%80%94%20Scale%20Tier"
+        href="mailto:info@ambrosiaventures.co?subject=Portfolio%20License"
         className="inline-flex items-center gap-2 bg-teal-500 hover:bg-teal-600 text-white px-6 py-3 rounded-xl text-sm font-semibold transition-colors"
       >
-        Upgrade to Scale <ArrowUpRight className="w-4 h-4" />
+        Contact us <ArrowUpRight className="w-4 h-4" />
       </a>
     </div>
   );
@@ -95,7 +95,7 @@ function ScaleGate() {
 
 export default function PlaybooksPage() {
   const { portfolioSubTier } = useAuth();
-  const hasAccess = isScalePlus(portfolioSubTier);
+  const hasAccess = canUseFeature(portfolioSubTier, 'playbook_library');
 
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   const [loading, setLoading] = useState(true);
@@ -182,7 +182,7 @@ export default function PlaybooksPage() {
     }
   };
 
-  if (!hasAccess) return <ScaleGate />;
+  if (!hasAccess) return <LicenseGate />;
 
   // Group playbooks by deal_type
   const grouped: Record<string, Playbook[]> = {};

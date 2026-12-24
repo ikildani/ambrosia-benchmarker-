@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Library, Plus, Pin, Trash2, MessageSquare, Lock, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { isScalePlus } from '@/lib/portfolio/feature-gates';
+import { canUseFeature } from '@/lib/portfolio/feature-gates';
 
 interface CompSet {
   id: string;
@@ -16,7 +16,7 @@ interface CompSet {
   updated_at: string;
 }
 
-function ScaleGate() {
+function LicenseGate() {
   return (
     <div className="max-w-2xl mx-auto text-center py-20">
       <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-teal-500/10 mb-6">
@@ -24,13 +24,13 @@ function ScaleGate() {
       </div>
       <h1 className="text-2xl font-bold text-white mb-3">Shared Comp Library</h1>
       <p className="text-slate-400 mb-6">
-        The shared comp library is available on the Scale and Enterprise tiers. Upgrade to save and share comparable deal sets across your fund.
+        The shared comp library is included in every portfolio license. Contact us to save and share comparable deal sets across your fund.
       </p>
       <a
-        href="mailto:info@ambrosiaventures.co?subject=Portfolio%20License%20Upgrade%20%E2%80%94%20Scale%20Tier"
+        href="mailto:info@ambrosiaventures.co?subject=Portfolio%20License"
         className="inline-flex items-center gap-2 bg-teal-500 hover:bg-teal-600 text-white px-6 py-3 rounded-xl text-sm font-semibold transition-colors"
       >
-        Upgrade to Scale <ArrowUpRight className="w-4 h-4" />
+        Contact us <ArrowUpRight className="w-4 h-4" />
       </a>
     </div>
   );
@@ -44,7 +44,7 @@ export default function CompLibraryPage() {
   const [newName, setNewName] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [creating, setCreating] = useState(false);
-  const hasAccess = isScalePlus(portfolioSubTier);
+  const hasAccess = canUseFeature(portfolioSubTier, 'comp_library');
 
   const fetchCompSets = () => {
     setLoading(true);
@@ -111,7 +111,7 @@ export default function CompLibraryPage() {
     }
   };
 
-  if (!hasAccess) return <ScaleGate />;
+  if (!hasAccess) return <LicenseGate />;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">

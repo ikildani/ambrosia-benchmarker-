@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { requireTeamAdmin } from '@/lib/portfolio/auth';
+import { canUseFeature } from '@/lib/portfolio/feature-gates';
 import { apiSuccess, apiError } from '@/lib/api-response';
 import { logAuditEvent, getAuditContext } from '@/lib/audit-log';
 
@@ -13,9 +14,9 @@ export async function POST(request: NextRequest) {
 
     const { user, teamId, team } = auth;
 
-    // Verify Enterprise tier
-    if (team.portfolio_tier !== 'enterprise') {
-      return apiError('SSO configuration requires Enterprise tier', 403, 'TIER_REQUIRED');
+    // SSO is included in every portfolio license
+    if (!canUseFeature(team.portfolio_tier, 'sso_saml')) {
+      return apiError('SSO configuration requires a portfolio license', 403, 'TIER_REQUIRED');
     }
 
     // Check that SSO fields are configured

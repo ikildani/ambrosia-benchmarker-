@@ -333,11 +333,11 @@ describe('/api/portfolio', () => {
         expect(res.status).toBe(200);
       });
 
-      it('applies SSO fields only for enterprise tier', async () => {
+      it('applies SSO fields on every license tier', async () => {
         mockRequireTeamAdmin.mockResolvedValue({ user: mockUser, teamId: 'team-1', team: {} });
         // Chain 0: teams select for tier check (terminal: .single())
         fromChains[0] = createChain({
-          single: jest.fn().mockResolvedValue({ data: { portfolio_tier: 'enterprise' }, error: null }),
+          single: jest.fn().mockResolvedValue({ data: { portfolio_tier: 'growth' }, error: null }),
         });
         // Chain 1: teams update (terminal: .eq(), chain.error = null default)
         fromChains[1] = createChain();
@@ -348,11 +348,11 @@ describe('/api/portfolio', () => {
         expect(res.status).toBe(200);
       });
 
-      it('rejects SSO fields for non-enterprise tier if no allowed fields', async () => {
+      it('rejects SSO fields when the team has no license tier', async () => {
         mockRequireTeamAdmin.mockResolvedValue({ user: mockUser, teamId: 'team-1', team: {} });
         // Chain 0: teams select for tier check
         fromChains[0] = createChain({
-          single: jest.fn().mockResolvedValue({ data: { portfolio_tier: 'growth' }, error: null }),
+          single: jest.fn().mockResolvedValue({ data: { portfolio_tier: null }, error: null }),
         });
 
         const res = await teamsPATCH(

@@ -4,6 +4,7 @@ import { getAuthenticatedUser } from '@/lib/auth-helpers';
 import { apiSuccess, apiError } from '@/lib/api-response';
 import { logAuditEvent, getAuditContext } from '@/lib/audit-log';
 import { requireTeamAdmin } from '@/lib/portfolio/auth';
+import { canUseFeature } from '@/lib/portfolio/feature-gates';
 
 export const dynamic = 'force-dynamic';
 
@@ -171,7 +172,7 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    // SSO fields require enterprise tier
+    // SSO fields require a license that includes SSO (every tier)
     const ssoUpdates: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(body)) {
       if (SSO_FIELDS.has(key)) {
@@ -186,7 +187,7 @@ export async function PATCH(request: NextRequest) {
         .eq('id', teamId)
         .single();
 
-      if (team?.portfolio_tier === 'enterprise') {
+      if (canUseFeature(team?.portfolio_tier, 'sso_saml')) {
         Object.assign(updates, ssoUpdates);
       }
     }
