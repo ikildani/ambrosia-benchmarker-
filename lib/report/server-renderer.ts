@@ -62,9 +62,15 @@ const CHROMIUM_ARGS = [
   '--mute-audio',
 ];
 
-export async function renderPDFBuffer(html: string): Promise<Uint8Array> {
+export interface RenderPdfOptions {
+  /** Default 'A4'. Letter for US client deliverables (lib/radar/buyside/buyer-html.ts). */
+  format?: 'A4' | 'Letter';
+}
+
+export async function renderPDFBuffer(html: string, opts: RenderPdfOptions = {}): Promise<Uint8Array> {
+  const format = opts.format ?? 'A4';
   // Check cache first — identical inputs return instantly
-  const hash = hashInput(html);
+  const hash = hashInput(format === 'A4' ? html : `${format}:${html}`);
   const cached = getCached(hash);
   if (cached) return cached;
 
@@ -90,7 +96,7 @@ export async function renderPDFBuffer(html: string): Promise<Uint8Array> {
     await new Promise(r => setTimeout(r, 200));
 
     const pdf = await page.pdf({
-      format: 'A4',
+      format,
       printBackground: true,
       margin: { top: '0', bottom: '0', left: '0', right: '0' },
       timeout: 30000,

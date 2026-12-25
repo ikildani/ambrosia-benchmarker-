@@ -62,7 +62,8 @@ export const MODEL_PRICING: Record<string, { input: number; output: number }> = 
 const FALLBACK_PRICING = { input: 5, output: 25 };
 const WEB_SEARCH_USD = 0.01;
 
-const SEARCH_SOURCES = new Set(['radar-search', 'radar-narrative']);
+// radar-rights-check: admin-only, opt-in per click, one small call (lib/radar/buyside/rights-check.ts).
+const SEARCH_SOURCES = new Set(['radar-search', 'radar-narrative', 'radar-rights-check']);
 const INTERACTIVE_SOURCES = new Set([
   'query', 'mcp', 'deals-enrich', 'deal-memo', 'playbook',
   'objection', 'comparable-narrator', 'admin-deal-ingest', 'admin-bulk-ingest', 'outreach-generator',

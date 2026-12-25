@@ -21,6 +21,7 @@ import { AssetBriefPage } from '@/components/radar/asset/AssetBriefPage';
 import { RadarUpgradeGate } from '@/components/radar/RadarUpgradeGate';
 import { RadarPageFrame } from '@/components/radar/RadarPageFrame';
 import { radarBacktested } from '@/lib/radar/backtested';
+import { isAdminEmail } from '@/lib/config/authorized-emails';
 import type { BriefViewer } from '@/components/radar/asset/types';
 
 export const dynamic = 'force-dynamic';
@@ -74,6 +75,7 @@ export default async function AssetBriefRoute({ params }: Props) {
     user_id: auth.userId,
     has_team: !!teamRow?.team_id,
     team_name: teamName ?? null,
+    is_admin: isAdminEmail(auth.email),
   };
 
   return <AssetBriefPage brief={brief} viewer={viewer} />;
