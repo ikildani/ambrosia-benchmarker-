@@ -122,7 +122,10 @@ export function shippedCalculatorPreds(
     for (const it of items) {
       const input = calculatorInputFor(it.deal, it.f);
       if (!input) continue;
-      const r = calculateLegacyDealTerms(input);
+      // The previous calculator throws on a few profiles (e.g. an approved small-molecule rosacea deal whose
+      // multipliers round its median to 0); such a deal is left unpriced by this method rather than ending the run.
+      let r: ReturnType<typeof calculateLegacyDealTerms>;
+      try { r = calculateLegacyDealTerms(input); } catch { continue; }
       const u = r.terms.upfront; const t = r.terms.totalDealValue;
       // The calculator rounds to whole $M; floor at $50K so a $0 regional upfront counts as a miss, not a crash.
       const fl = (x: number) => Math.max(x, 0.05);
