@@ -5,7 +5,7 @@
  */
 import { dealFeatures, groupIds, type DealFeatures, type ValuationDeal } from './deal-features';
 import {
-  calibrateResiduals, countCells, fitAdditive, linearPredictor, recencyWeight, roundFit, withoutDealContext,
+  CONTEXT_FACTORS, calibrateResiduals, countCells, fitAdditive, linearPredictor, noDealContext, recencyWeight, roundFit, withoutDealContext,
   type DealTermModel, type FitRow, type Hyper, type PartialFeatures, type TargetFit,
 } from './deal-term-model';
 
@@ -87,7 +87,9 @@ function oofResiduals(
     const train = rows.filter((r) => foldOf(r.group, k, seed) !== fold);
     const test = rows.filter((r) => foldOf(r.group, k, seed) === fold);
     if (test.length === 0 || train.length === 0) continue;
-    const fit = fitAdditive(train, hyper);
+    // A view without any deal context is priced by the marginal model when the variant fits one, as in production.
+    const marginal = hyper.marginalModel && test.length && noDealContext(view(test[0].f));
+    const fit = fitAdditive(train, hyper, 40, marginal ? CONTEXT_FACTORS : []);
     for (const r of test) out.push({ f: r.f, resid: r.y - linearPredictor(fit, view(r.f)) });
   }
   return out;
@@ -128,11 +130,33 @@ export const STAGE_TREND_GRID: Array<number | null> = [null, 3, 10, 30];
 
 /**
  * Model options fixed per version (not tuned). dtm-1.0 had none. dtm-1.1: stage-trend selection on for every stage but
- * discovery (discovery follows the common trend), intervals
- * calibrated on out-of-fold residuals weighted with a 2-year half-life.
+ * discovery (discovery follows the common trend), intervals calibrated on out-of-fold residuals weighted with a 2-year
+ * half-life. dtm-1.2: plus the stage x licensee-tier interaction and the marginal no-context model, both selected
+ * inside each training window. The China options (territory interaction, trend deviation) are kept for experiments
+ * and are off in production: see docs/deal-term-benchmark.md for why.
  */
-export interface Variant { tuneStageTrend?: boolean; stageTrendGroups?: Hyper['stageTrendGroups']; calibrationHalfLife?: number | null }
-export const PRODUCTION_VARIANT: Variant = { tuneStageTrend: true, stageTrendGroups: 'clinicalAndPreclinical', calibrationHalfLife: 2 };
+export interface Variant {
+  tuneStageTrend?: boolean; stageTrendGroups?: Hyper['stageTrendGroups']; calibrationHalfLife?: number | null;
+  /** 'tune' = keep the territory x China-licensor interaction only if it wins on the training window's tuning score. */
+  chinaTerritory?: boolean | 'tune';
+  /** Choose a China-origin trend deviation from STAGE_TREND_GRID on in-window one-year-ahead forecasts. */
+  tuneChinaTrend?: boolean;
+  /** Stage x licensee-tier interaction: on, or 'tune' (kept only if it wins on the training window's tuning score). */
+  stageTier?: boolean | 'tune';
+  /**
+   * Fit the marginal (no deal context) model; 'tune' decides per target (upfront, total), keeping it only where it
+   * lowers the in-window grouped-CV error of predictions made without the deal context.
+   */
+  marginalModel?: boolean | 'tune' | TargetName[];
+}
+/** dtm-1.1: stage trend (every stage but discovery), recency-weighted conformal calibration. */
+export const DTM_1_1_VARIANT: Variant = { tuneStageTrend: true, stageTrendGroups: 'clinicalAndPreclinical', calibrationHalfLife: 2 };
+/**
+ * dtm-1.2: dtm-1.1 plus the stage x licensee-tier interaction (kept only if it wins the training window's tuning
+ * score; it did in all seven scorecard windows) and the marginal no-context model (kept per target only where
+ * in-window grouped CV prefers it; it did for both targets in every window).
+ */
+export const PRODUCTION_VARIANT: Variant = { ...DTM_1_1_VARIANT, stageTier: 'tune', marginalModel: 'tune' };
 export const LEGACY_VARIANT: Variant = {};
 
 export interface FitOptions {
@@ -165,16 +189,45 @@ export function fitDealTermModel(items: Featurized[], opts: FitOptions): DealTer
       const scored = STAGE_TREND_GRID.map((l) => ({ l, score: forwardScore(items, { ...h, stageTrendLambda: l }) }));
       hyper = { ...h, stageTrendLambda: [...scored].sort((a, b) => a.score - b.score)[0].l };
     }
+    if (variant.chinaTerritory === true) hyper = { ...hyper, chinaTerritory: true };
+    else if (variant.chinaTerritory === 'tune') {
+      const on = { ...hyper, chinaTerritory: true };
+      if (tuneScore(items, on, referenceYear, forwardCut) < tuneScore(items, hyper, referenceYear, forwardCut)) hyper = on;
+    }
+    if (variant.stageTier === true) hyper = { ...hyper, stageTier: true };
+    else if (variant.stageTier === 'tune') {
+      const on = { ...hyper, stageTier: true };
+      if (tuneScore(items, on, referenceYear, forwardCut) < tuneScore(items, hyper, referenceYear, forwardCut)) hyper = on;
+    }
+    if (variant.tuneChinaTrend && hyper.trend) {
+      const h = hyper;
+      const scored = STAGE_TREND_GRID.map((l) => ({ l, score: forwardScore(items, { ...h, chinaTrendLambda: l }) }));
+      hyper = { ...h, chinaTrendLambda: [...scored].sort((a, b) => a.score - b.score)[0].l };
+    }
+    if (variant.marginalModel === true) hyper = { ...hyper, marginalTargets: ['upfront', 'total'] };
+    else if (Array.isArray(variant.marginalModel)) hyper = { ...hyper, marginalTargets: variant.marginalModel };
+    else if (variant.marginalModel === 'tune') {
+      // Judged on what it changes: out-of-fold error of predictions made without the deal context, per target.
+      const h0 = hyper;
+      const score = (t: TargetName, on: boolean) => meanAbs(oofResiduals(rowsFor(items, t, referenceYear, h0.halfLifeYears), { ...h0, marginalModel: on }, 5, 1, withoutDealContext).map((r) => r.resid));
+      hyper = { ...h0, marginalTargets: (['upfront', 'total'] as TargetName[]).filter((t) => score(t, true) < score(t, false)) };
+    }
     if (variant.calibrationHalfLife) hyper = { ...hyper, calibrationHalfLife: variant.calibrationHalfLife };
   }
   const fitTarget = (t: TargetName): TargetFit => {
-    const rows = rowsFor(items, t, referenceYear, hyper!.halfLifeYears);
-    const base = roundFit(fitAdditive(rows, hyper!));
-    const weigh = (r: Array<{ f: DealFeatures }>) => (hyper!.calibrationHalfLife
-      ? r.map((x) => recencyWeight(x.f.year, referenceYear, hyper!.calibrationHalfLife!)) : undefined);
-    const full = oofResiduals(rows, hyper!);
-    const noCtx = oofResiduals(rows, hyper!, 5, 1, withoutDealContext);
-    return { ...base, ...calibrateResiduals(full, 30, weigh(full)), partial: calibrateResiduals(noCtx, 30, weigh(noCtx)), cellCounts: countCells(rows) };
+    // The marginal (no deal context) model is chosen per target.
+    const h: Hyper = { ...hyper!, marginalModel: (hyper!.marginalTargets ?? []).includes(t) };
+    const rows = rowsFor(items, t, referenceYear, h.halfLifeYears);
+    const base = roundFit(fitAdditive(rows, h));
+    const marginal = h.marginalModel ? { marginal: roundFit(fitAdditive(rows, h, 40, CONTEXT_FACTORS)) } : {};
+    const weigh = (r: Array<{ f: DealFeatures }>) => (h.calibrationHalfLife
+      ? r.map((x) => recencyWeight(x.f.year, referenceYear, h.calibrationHalfLife!)) : undefined);
+    const full = oofResiduals(rows, h);
+    const noCtx = oofResiduals(rows, h, 5, 1, withoutDealContext);
+    return {
+      ...base, ...calibrateResiduals(full, 30, weigh(full)), partial: calibrateResiduals(noCtx, 30, weigh(noCtx)),
+      cellCounts: countCells(rows), ...marginal,
+    };
   };
   const dates = items.map((i) => i.deal.announced_date).sort();
   return {

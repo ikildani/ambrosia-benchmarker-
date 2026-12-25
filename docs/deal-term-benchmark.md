@@ -20,7 +20,8 @@ rows, so the previous calculator is scored with the same overlay production load
 Separate fits for ln(upfront, $M) and ln(total deal value, $M):
 
     mu + stage + deal type + stage x deal type + area + stage x area + modality + territory
-       + licensee tier (top-20 pharma or not) + China-based licensor + platform / multi-asset
+       + licensee tier (top-20 pharma or not) + stage x licensee tier [dtm-1.2] + China-based licensor
+       + platform / multi-asset
        + deal-family (licensing vs acquisition) versions of stage, area, territory and licensee tier
        + (linear year trend + per-stage trend deviation) x year          [dtm-1.1]
 
@@ -37,6 +38,22 @@ common trend (lambda pseudo-deals of average leverage, `stageTrendLambda`; `stag
 -0.6%/yr common, +19%/yr extra for preclinical, +3-8%/yr for Phase 1-3. That matches what BD teams saw: preclinical
 licensing upfronts of $100-350M from top-20 licensees (Gubra -> AbbVie, LEO -> Gilead, Sino Bio -> AstraZeneca,
 SanegeneBio -> Genentech) that the flat trend priced at $15-30M.
+
+dtm-1.2 (Dec 24 2026) adds three things, each chosen inside the training window:
+
+- **Stage x licensee tier** (`Hyper.stageTier`, `stage:licenseeTier`, shrunk like the other interactions): the top-20
+  premium differs by stage. It is kept only when it lowers the training window's tuning score (grouped CV plus forward
+  split); it did in all seven scorecard windows and on all data.
+- **Marginal model for unanswered context** (`Hyper.marginalModel`, `TargetFit.marginal`): a second fit without the
+  deal-context factors (counterparty tier, licensor origin, platform scope), used when none of those questions is
+  answered. Averaging the full model's context effects over the deal mix assumes the context is independent of stage,
+  area and deal type; it is not (top-20 licensees buy a different mix of deals). Kept per target when in-window grouped
+  CV of no-context predictions prefers it; it did for both targets in every window.
+- **Cleaner features**: Chinese licensors are also recognized by name (a Chinese city or province leading the legal
+  name, or an established out-licensor such as Hengrui, Hansoh, Kelun or Akeso), since two thirds of deal rows carry
+  no licensor country (`isChinaLicensor`); and a deal stored with no therapeutic area takes one from its indication
+  when the indication is unambiguous (menopause, contraception, constipation, fungal infections and the like; never
+  veterinary products, devices or diagnostics; pain stays out) (`dealTaKey`). That adds 23 deals to calculator scope.
 
 Discovery follows the common trend. A first version gave discovery its own slope too; that slope came out negative
 (-9%/yr on 2017-2024), and it made discovery worse both out of sample (2025-26 discovery upfronts x1.81 -> x2.29) and
@@ -156,7 +173,7 @@ Why these anchors:
 
 Runs are persisted to `data/deal-term-scorecard.json` (latest run with raw stats and every metric, plus history) and
 shown on /accuracy. `npx tsx scripts/deal-term-scorecard.ts --write` refreshes it; `--legacy` scores the dtm-1.0
-procedure for comparisons.
+procedure and `--dtm-1.1` the dtm-1.1 procedure for comparisons; `--skip-rnpv` leaves out the (slow) rNPV engine.
 
 ### dtm-1.0 -> dtm-1.1, measured (fixture 2026-11-30, same harness)
 
@@ -201,6 +218,66 @@ on the fixed dtm-1.0 hyperparameters):
 - Discovery and preclinical sharing one trend deviation: the in-window selection then turns the stage trend off
   (scorecard 47.2, the calibration change alone).
 
-Still open, measured: the 2026 upfront level (35% low on the time split; 9% low on the rolling origin, which is the
-horizon production actually forecasts), China-originated deals, and acquisitions without the acquirer (x8.4: the
-buyer's size decides an acquisition price, and nothing else the calculator asks substitutes for it).
+### dtm-1.1 -> dtm-1.2, measured (fixture 2026-12-24, same harness)
+
+The Dec 24 snapshot has 1,765 deals (1,696 on Nov 30), and its 2025-26 test deals are harder: the same dtm-1.1
+procedure scores 50.5 on it (50.1 on Nov 30). Both columns below are on the Dec 24 fixture; the dtm-1.1 column uses
+the dtm-1.1 features (China by country fields only, no area from indication).
+
+| Metric | dtm-1.1 | dtm-1.2 |
+|---|---|---|
+| **Overall** | **50.5** | **53.9** |
+| Accuracy / calibration / segments / recency / rNPV / inputs | 40.6 / 76.4 / 30.1 / 79.7 / 0.2 / 70.3 | 42.8 / 80.3 / 33.7 / 88.0 / 0 / 73.2 |
+| Upfront typical miss, 2025-26, context given | x2.89 | x2.85 |
+| Total typical miss, 2025-26, context given | x2.25 | x2.25 |
+| Upfront / total, counterparty not given | x3.23 / x2.61 | x3.32 / x2.36 |
+| Rolling origin upfront / total (context given) | x2.92 / x2.30 | x2.85 / x2.30 |
+| Rolling origin upfront / total, counterparty not given (not a scorecard metric) | x3.30 / x2.46 | x3.18 / x2.34 |
+| P10-P90 coverage, distance from 80% (below / above tail distance from 10%) | 0 pts (3.5 / 3.5) | 0.7 pts (3.1 / 2.4) |
+| Band width, median P90/P10 | x56 | x55 |
+| Phase 1 / Phase 3 upfront | x2.71 / x2.66 | x2.55 / x2.64 |
+| Preclinical upfront | x3.95 | x3.92 |
+| Acquisitions upfront (acquirer given / not) | x4.11 / x8.89 | x3.98 / x7.19 |
+| China-originated upfront (segment on each version's own definition) | x3.04 | x2.25 |
+| Platform / collaboration upfront | x2.46 | x2.38 |
+| Latest-year (2026) bias, upfront / total | 29% low / 17% low | 22% low / 14% low |
+| Deals in calculator scope | 81.6% | 82.9% |
+
+Where each part comes from (harness runs adding one change at a time, rNPV pinned):
+
+- Recognizing Chinese licensors by name: +0.6, almost all of it from the China segment's membership (73 test deals
+  instead of 53). On the 53 deals both definitions call Chinese, the upfront miss is about the same (x3.04 -> x3.14
+  without the other changes), so this is a correctness fix for the feature and the segment, not a pricing gain.
+- Marginal model: +1.0. Totals priced without the counterparty improve a lot (x2.61 -> x2.32) and acquisitions
+  without the acquirer x8.9 -> x7.2. Upfronts without the counterparty look worse on the time split (x3.19 -> x3.33),
+  but better over the six rolling-origin years (x3.30 -> x3.18 on 886 deals), so the in-window choice was left alone.
+  Using it for totals only would score 53.1 instead of 53.2 and loses the rolling-origin upfront gain.
+- Stage x licensee tier: +1.1, and it improves both protocols: upfront x2.90 -> x2.85 on the time split and
+  x2.92 -> x2.86 on the rolling origin, total x2.26 -> x2.21, Phase 1 x2.71 -> x2.54.
+- Area from indication: inputs +2.9 points; the rest of the scorecard moves by noise (it adds training deals too).
+- `valuation-benchmark.ts` now skips a deal the previous calculator throws on (an approved small-molecule rosacea
+  profile whose multipliers round its median to $0, "Invalid calculation") instead of crashing.
+
+**Terms-backtest CI gate** (252 priced licenses 2023-01 to 2026-09, baseline refreshed in this PR): within 2x
+34.5% -> 38.1%, MdAE(log) 1.009 -> 0.959, median calc/actual x1.11 -> x1.13; China x1.94 -> x1.03 (n=19), Japan
+x4.7 -> x3.5 (n=10), discovery x0.39 -> x0.60. As before, every deal in that fixture is inside the committed model's
+fit window, so this is an in-sample check.
+
+Tried and rejected in dtm-1.2:
+
+- Territory x China-licensor interaction (`chinaTerritory`): with in-window selection it was picked in few windows
+  (+0.1 overall); forced on, +0.4 but preclinical upfront on the rolling origin got worse (x3.43 -> x3.68).
+- China trend deviation (`chinaTrendLambda`, chosen on in-window one-year-ahead forecasts; it picks 10 on the time
+  split): +0.5 overall on top of the kept changes, but it does not help the deals it is meant for (China segment
+  x2.38 -> x2.40), the rolling origin is unchanged (x2.86 / x2.29), and the gain is a reshuffle: preclinical
+  x3.92 -> x3.60 against Phase 2 x2.04 -> x2.26, Phase 3 x2.64 -> x2.87 and acquisitions x4.00 -> x4.49. Not
+  shipped. Both China options remain in the code, off by default, for later experiments.
+
+Still open, measured: the 2026 upfront level (22% low on the time split in dtm-1.2; 10% low on the rolling origin, which is the
+horizon production actually forecasts), preclinical upfronts (x3.9, priced 40% low), and acquisitions (x4.0 with
+the acquirer, x7.2 without: the buyer's size decides an acquisition price, and "top-20 or not" is too coarse; 2025-26
+buyers outside the top 20 range from micro-caps paying under $1M to Ipsen, BioMarin or Genmab paying $0.3-8B). A
+three-level counterparty answer (top 20 / other large groups / smaller) measured x3.98 -> x3.30 on acquisitions in
+dtm-1.0 testing; it needs a calculator question with that third option before it can ship. Coverage is capped by
+175 snapshot rows with an unknown stage (10% of the universe): those need the stage filled from a primary document,
+not inferred.

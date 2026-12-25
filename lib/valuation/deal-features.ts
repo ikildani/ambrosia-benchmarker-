@@ -121,7 +121,33 @@ export function licenseeTier(name: string | null): LicenseeTier {
   return n && TOP20_PATTERNS.some((re) => re.test(n)) ? 'top20' : 'other';
 }
 
-const CHINA_RE = /^(china|mainland china|prc|people's republic of china|hong kong|cn|hk|taiwan)$/i;
+const CHINA_RE = /^(china|mainland china|prc|people's republic of china|hong kong|cn|hk|taiwan|tw)$/i;
+
+/**
+ * Greater China biopharma licensors recognized by name (dtm-1.2). Two thirds of deal rows carry no licensor country,
+ * so the country fields alone found 139 of the China-originated deals in the 2026-11-30 snapshot. Two kinds of
+ * pattern, both written from domain knowledge rather than from the deals' prices:
+ *  - a Chinese city or province at the start of the legal name ("Jiangsu Hengrui", "Shanghai Henlius", "Suzhou ...");
+ *  - established Chinese out-licensors listed by name (the companies behind most China out-licensing deals since 2017).
+ */
+const CHINA_PLACE_PREFIX = /^(beijing|shanghai|tianjin|chongqing|jiangsu|zhejiang|guangdong|guangzhou|shenzhen|suzhou|hangzhou|nanjing|wuhan|chengdu|sichuan|hubei|hunan|shandong|fujian|xiamen|hainan|anhui|hefei|jilin|changchun|harbin|shenyang|liaoning|qingdao|yantai|taizhou|shijiazhuang|hebei|henan|zhengzhou|jiangxi|yunnan|guangxi|shaanxi|xi'?an|zhuhai|wuxi|changzhou|ningbo|dongguan|hong kong|taipei|taiwan)\b/i;
+const CHINA_COMPANIES = /\b(hengrui|hansoh|kelun|akeso|innovent|hutchmed|hutchison medi?pharma|zai lab|beigene|junshi|henlius|cspc|sino biopharm|chia tai tianqing|simcere|dualitybio|duality biologics|systimmune|biokin|mabwell|keymed|innocare|harbour biomed|lanova|biotheus|leads biolabs|sciwind|evopoint|haisco|qilu|fosun pharma|luye|ascletis|everest medicines|allist|hrain|remegen|kintor|alphamab|genor|transthera|minghui|jacobio|abbisko|d3 bio|genfleet|avistone|laekna|ribo life|argo biopharm|adlai nortye|brii bio|antengene|i-mab|cstone|grand pharma|hasten|wuxi biologics|wuxi apptec|lepu|kangfang|hualan|zelgen|hisun|jemincare|baili|sichuan biokin|shanghai pharma|china resources|cttq|bioray|boan biotech|luzhu|ankebio|gan & lee|gan and lee|cansino|walvax|zhifei|livzon|kexing|tasly|yiling|biocytogen|chime biologics|medilink|gensci|genscience|tuojie|xuanzhu|ascentage|vigonvita|insilico medicine|xtalpi|china medical system|bio-thera|juventas cell)\b/i;
+
+/**
+ * Licensor based in Greater China: the deal's licensor country or region, else its name. (The `companies`
+ * headquarters field was tried as a third source and dropped: of the 7 licensors only it would add, 4 were wrong,
+ * e.g. Selecta Biosciences and Kyorin stored as Chinese.)
+ */
+export function isChinaLicensor(d: Pick<ValuationDeal, 'licensor_region' | 'licensor_country' | 'licensor_name'>): boolean {
+  if (d.licensor_region === 'china' || CHINA_RE.test(String(d.licensor_country ?? '').trim())) return true;
+  const name = String(d.licensor_name ?? '').trim();
+  return CHINA_PLACE_PREFIX.test(name) || CHINA_COMPANIES.test(name);
+}
+
+/** The dtm-1.1 rule (deal-level country or region only), kept to report the China segment on both definitions. */
+export function isChinaLicensorLegacy(d: Pick<ValuationDeal, 'licensor_region' | 'licensor_country'>): boolean {
+  return d.licensor_region === 'china' || /^(china|mainland china|prc|people's republic of china|hong kong|cn|hk|taiwan)$/i.test(String(d.licensor_country ?? '').trim());
+}
 
 const MULTI_ASSET_RE = /\b(platforms?|programs|multiple|multi-?target|multi-?program|up to \d+|several|portfolio|targets|pipeline|follow-on)\b|\s\+\s|\band\b/i;
 
@@ -181,6 +207,35 @@ export function taKey(ta: string | null): string {
   return (CALCULATOR_TAS as readonly string[]).includes(String(ta)) ? String(ta) : 'other';
 }
 
+/**
+ * Calculator area for a deal whose `therapeutic_area` is missing or 'other', read from its indication fields
+ * (dtm-1.2). About 190 primary-sourced rows carry no area; a few dozen of them name an indication that plainly
+ * belongs to one of the calculator's areas (menopause, contraception, constipation, fungal infections, ...).
+ * Deliberately narrow: only unambiguous terms, and never veterinary products, devices or diagnostics. Pain, renal and
+ * urology indications stay 'other' (the calculator has no such area).
+ */
+const NON_DRUG_RE = /\b(veterinar|canine|feline|equine|dogs?|cats?|pets?|diagnostic|test kits?|screening test|device|surgery|surgical robot|nutraceutical|consumer)/i;
+const INDICATION_TA: Array<[RegExp, string]> = [
+  [/^oncology$/i, 'oncology'],
+  [/^(immune and inflammatory diseases|immunology and inflammation|immune_and_inflammatory_diseases|immunology_and_inflammation)$/i, 'immunology'],
+  [/\b(fungal infections?|bacterial infections?|viral infections?)\b/i, 'infectiousDisease'],
+  [/\b(menopaus\w*|contracepti\w*|endometriosis|uterine fibroids?|vulvar|vaginal atrophy|preterm (labor|birth)|hypoactive sexual desire|hsdd|oestrogen deficiency|estrogen deficiency|women'?s health)\b/i, 'womensHealth'],
+  [/\b(gastrointestinal|gastro-intestinal|constipation|ibs-c|irritable bowel|esophagitis|diarrh\w*)\b/i, 'gastroenterology'],
+];
+
+export function taFromIndication(category: string | null, specific: string | null): string {
+  const text = [category, specific].filter((s) => s && s !== 'other').join(' | ');
+  if (!text || NON_DRUG_RE.test(text)) return 'other';
+  for (const [re, ta] of INDICATION_TA) if (re.test(category ?? '') || re.test(specific ?? '')) return ta;
+  return 'other';
+}
+
+/** Calculator area of a deal record: its therapeutic area, else (when that is missing or 'other') its indication. */
+export function dealTaKey(d: Pick<ValuationDeal, 'therapeutic_area' | 'indication_category' | 'indication_specific'>): string {
+  const ta = taKey(d.therapeutic_area);
+  return ta !== 'other' ? ta : taFromIndication(d.indication_category, d.indication_specific);
+}
+
 function fractionalYear(date: string): number {
   const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
   const y = d.getUTCFullYear();
@@ -193,11 +248,11 @@ export function dealFeatures(d: ValuationDeal): DealFeatures | null {
   const stage = stageKey(d.phase_at_signing);
   const dealType = dealTypeKey(d.deal_type, d.deal_subtype);
   if (!stage || !dealType) return null;
-  const chinaLicensor = d.licensor_region === 'china' || CHINA_RE.test(String(d.licensor_country ?? '').trim());
+  const chinaLicensor = isChinaLicensor(d);
   const multiAsset = d.deal_subtype === 'discovery_platform' || MULTI_ASSET_RE.test(String(d.asset_name ?? ''));
   return {
     stage,
-    ta: taKey(d.therapeutic_area),
+    ta: dealTaKey(d),
     modality: modalityKey(d.modality),
     dealType,
     territory: territoryKey(d.territory, d.territories_included),
