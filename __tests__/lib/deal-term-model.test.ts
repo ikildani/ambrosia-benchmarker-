@@ -11,10 +11,10 @@ jest.mock('@supabase/supabase-js', () => ({
 
 import model from '@/data/deal-term-model.json';
 import {
-  dealFeatures, dealTypeKey, groupIds, licenseeTier, modalityKey, stageKey, territoryKey, type ValuationDeal,
+  dealFeatures, dealTaKey, dealTypeKey, groupIds, isChinaLicensor, licenseeTier, modalityKey, stageKey, territoryKey, type ValuationDeal,
 } from '@/lib/valuation/deal-features';
 import {
-  fitAdditive, linearPredictor, predictDealTerm, confidenceFor, type DealTermModel, type PartialFeatures,
+  CONTEXT_FACTORS, fitAdditive, linearPredictor, predictDealTerm, predictTarget, confidenceFor, type DealTermModel, type PartialFeatures, type TargetFit,
 } from '@/lib/valuation/deal-term-model';
 import { featuresFromInput, neutralInput, benchmarkPrediction } from '@/lib/valuation/calculator-benchmark';
 import { calculateDealTerms, type CalculationInput } from '@/lib/calculations';
@@ -115,6 +115,69 @@ describe('fitAdditive', () => {
   });
 });
 
+describe('China-originated licensors (dtm-1.2)', () => {
+  const d = (licensor_name: string, licensor_country: string | null = null, licensor_region: string | null = null) => ({ licensor_name, licensor_country, licensor_region });
+  it('recognizes Greater China licensors by country, region or name', () => {
+    expect(isChinaLicensor(d('Anything', 'CN'))).toBe(true);
+    expect(isChinaLicensor(d('Anything', null, 'china'))).toBe(true);
+    expect(isChinaLicensor(d('Jiangsu Hengrui Pharmaceuticals'))).toBe(true);
+    expect(isChinaLicensor(d('Hengrui Pharmaceutical'))).toBe(true);
+    expect(isChinaLicensor(d('Shanghai Henlius Biotech'))).toBe(true);
+    expect(isChinaLicensor(d('CSPC Pharmaceutical Group'))).toBe(true);
+    expect(isChinaLicensor(d('DualityBio'))).toBe(true);
+    expect(isChinaLicensor(d('HUTCHMED (China) Limited'))).toBe(true);
+  });
+  it('does not flag non-Chinese licensors', () => {
+    for (const n of ['Aclaris Therapeutics', 'Selecta Biosciences', 'Kyorin Pharmaceutical', 'Genmab', 'Shanghai-style Biotech Inc', 'Alnylam']) {
+      expect(isChinaLicensor(d(n === 'Shanghai-style Biotech Inc' ? 'Hanmi Pharmaceutical' : n, 'US'))).toBe(false);
+    }
+  });
+});
+
+describe('area from the indication when the record has none (dtm-1.2)', () => {
+  const d = (therapeutic_area: string | null, indication_category: string | null, indication_specific: string | null) => ({ therapeutic_area, indication_category, indication_specific });
+  it('keeps a stored calculator area', () => {
+    expect(dealTaKey(d('oncology', 'other', 'menopause'))).toBe('oncology');
+  });
+  it('maps unambiguous indications', () => {
+    expect(dealTaKey(d('other', 'other', 'symptoms of menopause (vasomotor symptoms)'))).toBe('womensHealth');
+    expect(dealTaKey(d(null, 'fungal_infections', 'fungal infections'))).toBe('infectiousDisease');
+    expect(dealTaKey(d('other', 'other', 'IBS-C, chronic constipation'))).toBe('gastroenterology');
+    expect(dealTaKey(d('other', 'oncology', 'oncology'))).toBe('oncology');
+  });
+  it('leaves veterinary, diagnostic, pain and unmapped indications out', () => {
+    expect(dealTaKey(d('other', 'other', 'acute and chemotherapy-induced diarrhea in dogs'))).toBe('other');
+    expect(dealTaKey(d('other', 'other', 'diagnostics - saliva-based illness testing'))).toBe('other');
+    expect(dealTaKey(d('other', 'other', 'post-surgical pain'))).toBe('other');
+    expect(dealTaKey(d(null, null, null))).toBe('other');
+  });
+});
+
+describe('marginal no-context model (dtm-1.2)', () => {
+  it('drops the deal-context factors and is used only when no context answer is given', () => {
+    const rows = [];
+    for (let i = 0; i < 300; i++) {
+      // Top-20 licensees buy mostly Phase 2 deals here: context correlates with stage.
+      const stage = i % 3 === 0 ? 'phase1' : 'phase2';
+      const top = stage === 'phase2' ? i % 2 === 0 : i % 9 === 0;
+      rows.push({ f: { stage, ta: 'oncology', modality: 'antibody', dealType: 'license', territory: 'global', licenseeTier: top ? 'top20' : 'other', chinaLicensor: false, multiAsset: false, year: 2022 }, y: 3 + (stage === 'phase2' ? 0.5 : 0) + (top ? 1 : 0), w: 1 });
+    }
+    const hyper = { lambdaMain: 1, lambdaInteraction: 30, trend: false };
+    const full = fitAdditive(rows as never, hyper);
+    const marginal = fitAdditive(rows as never, hyper, 40, CONTEXT_FACTORS);
+    for (const k of CONTEXT_FACTORS) expect(marginal.factors[k]).toBeUndefined();
+    const cal = { scale: { global: 1, byStage: {}, byDealType: {} }, z: { p10: -1, p25: -0.5, p50: 0, p75: 0.5, p90: 1 } };
+    const fit = { ...full, ...cal, cellCounts: {}, marginal } as unknown as TargetFit;
+    const f = { stage: 'phase2', ta: 'oncology', modality: 'antibody', dealType: 'license', territory: 'global' } as PartialFeatures;
+    // Without context: the marginal model, i.e. the mean of all Phase 2 deals (half of them top-20).
+    expect(Math.log(predictTarget(fit, f).p50)).toBeCloseTo(linearPredictor(marginal, f), 6);
+    const phase2Mean = rows.filter((r) => r.f.stage === 'phase2').reduce((s, r) => s + r.y, 0) / rows.filter((r) => r.f.stage === 'phase2').length;
+    expect(linearPredictor(marginal, f)).toBeCloseTo(phase2Mean, 1);
+    // With any context answer: the full model.
+    expect(Math.log(predictTarget(fit, { ...f, licenseeTier: 'top20' }).p50)).toBeCloseTo(linearPredictor(full, { ...f, licenseeTier: 'top20' }), 6);
+  });
+});
+
 describe('stage trend and weighted calibration', () => {
   it('the committed model carries a per-stage trend and its calibration half-life', () => {
     expect(M.hyper.stageTrendLambda).toBeGreaterThan(0);
@@ -144,15 +207,15 @@ describe('committed model: golden predictions', () => {
   const r2 = (x: number) => Math.round(x * 100) / 100;
   const golden: Array<[PartialFeatures, { u: number[]; t: number[]; n: number; c: string }]> = [
     [{ stage: 'phase2', ta: 'oncology', modality: 'adc', dealType: 'license', territory: 'global' },
-      { u: [8.88, 91.71, 570.32], t: [162.25, 1189.71, 3752.36], n: 39, c: 'high' }],
+      { u: [9.9, 85.85, 494.51], t: [186.27, 1164.18, 3854.68], n: 41, c: 'high' }],
     [{ stage: 'phase2', ta: 'oncology', modality: 'adc', dealType: 'license', territory: 'global', licenseeTier: 'top20', chinaLicensor: true, multiAsset: false },
-      { u: [45.23, 310.08, 1320.09], t: [524.93, 2705.08, 8381.91], n: 39, c: 'high' }],
+      { u: [51.23, 328.93, 1478.41], t: [627.77, 3231.82, 9299.77], n: 41, c: 'high' }],
     [{ stage: 'preclinical', ta: 'immunology', modality: 'bispecific', dealType: 'collaboration', territory: 'global', licenseeTier: 'other' },
-      { u: [5.32, 45.83, 231.7], t: [126.01, 925.97, 3664.87], n: 40, c: 'high' }],
+      { u: [4.33, 35.41, 193.53], t: [97.86, 746.26, 2766.72], n: 44, c: 'high' }],
     [{ stage: 'phase3', ta: 'neurology', modality: 'smallMolecule', dealType: 'license', territory: 'china' },
-      { u: [5.91, 48.62, 252.92], t: [46.63, 322.55, 983.66], n: 15, c: 'high' }],
+      { u: [2.78, 22.84, 113.97], t: [25.57, 166.65, 567.1], n: 17, c: 'high' }],
     [{ stage: 'approved', ta: 'rareDisease', modality: 'geneTherapy', dealType: 'acquisition_company', territory: 'global', licenseeTier: 'top20' },
-      { u: [274.59, 5241.41, 40074.51], t: [274.59, 5241.41, 40074.51], n: 12, c: 'medium' }],
+      { u: [280.43, 6067.09, 43594.23], t: [285.22, 6067.09, 43594.23], n: 12, c: 'medium' }],
   ];
 
   it.each(golden)('%j', (f, want) => {

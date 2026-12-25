@@ -14,7 +14,7 @@
  * Anchors and their justification: docs/deal-term-benchmark.md ("Scorecard").
  */
 import type { DealFeatures, ValuationFixture } from './deal-features';
-import { dealFeatures, taKey } from './deal-features';
+import { dealFeatures, isChinaLicensorLegacy, taKey } from './deal-features';
 import { predictDealTerm, quantile, withoutDealContext, type DealTermModel, type DealTermPrediction, type PartialFeatures } from './deal-term-model';
 import { PRODUCTION_VARIANT, featurize, fitDealTermModel, targetValue, type Featurized, type TargetName, type Variant } from './fit';
 import { scoreBetween } from '@/lib/radar/qa/scorecard';
@@ -140,11 +140,17 @@ export const SEGMENTS: Array<{ key: string; label: string; pred: (f: DealFeature
   { key: 'platform', label: 'Platform / collaboration', pred: (f) => f.multiAsset || f.dealType === 'collaboration' },
 ];
 
+/** rNPV engine measures on the time split (computed by the caller: the engine is slow and lives in benchmark-adapters). */
+export interface RnpvStats {
+  rnpvUpfrontMdae?: number | null; rnpvN?: number;
+  rnpvTotalMdae?: number | null; rnpvTotalN?: number;
+  rnpvUpfrontBias?: number | null; rnpvTotalBias?: number | null;
+}
+
 /**
- * Collect every raw measure. `rnpvUpfrontMdae` is passed in (the rNPV engine is slow and lives in benchmark-adapters);
- * null leaves that metric unmeasured.
+ * Collect every raw measure. The rNPV measures are passed in; null leaves those metrics unmeasured.
  */
-export function collectStats(fixture: ValuationFixture, run: RunRows, extra: { rnpvUpfrontMdae?: number | null; rnpvN?: number } = {}): DealTermStats {
+export function collectStats(fixture: ValuationFixture, run: RunRows, extra: RnpvStats = {}): DealTermStats {
   const ts = run.timeSplit;
   const ro = run.rolling;
   const s: DealTermStats = {};
@@ -170,6 +176,12 @@ export function collectStats(fixture: ValuationFixture, run: RunRows, extra: { r
     s[`seg_${seg.key}_mdae`] = mdae(rows);
     s[`seg_${seg.key}_n`] = rows.length;
   }
+  // The China segment on the dtm-1.1 definition (licensor country / region fields only), for comparisons: dtm-1.2
+  // also recognizes Chinese licensors by name, which changes the segment's membership.
+  const byId = new Map(fixture.deals.map((d) => [d.id, d]));
+  const legacyChina = sel(ts, 'upfront', 'full').filter((r) => { const d = byId.get(r.id); return d ? isChinaLicensorLegacy(d) : false; });
+  s.seg_china_countryonly_mdae = mdae(legacyChina);
+  s.seg_china_countryonly_n = legacyChina.length;
   const latest = Math.max(...ts.map((r) => Math.floor(r.f.year)));
   s.latest_year = latest;
   s.recent_upfront_bias = bias(sel(ts, 'upfront', 'full', (f) => Math.floor(f.year) === latest));
@@ -180,6 +192,10 @@ export function collectStats(fixture: ValuationFixture, run: RunRows, extra: { r
   s.ts_total_bias = bias(sel(ts, 'total'));
   s.rnpv_upfront_mdae = extra.rnpvUpfrontMdae ?? null;
   s.rnpv_n = extra.rnpvN ?? 0;
+  s.rnpv_total_mdae = extra.rnpvTotalMdae ?? null;
+  s.rnpv_total_n = extra.rnpvTotalN ?? 0;
+  s.rnpv_upfront_bias = extra.rnpvUpfrontBias ?? null;
+  s.rnpv_total_bias = extra.rnpvTotalBias ?? null;
   // Input coverage: share of every primary-sourced deal in the snapshot the calculator can take as inputs.
   const feats = fixture.deals.map(dealFeatures);
   s.universe_deals = fixture.deals.length;
@@ -271,6 +287,8 @@ export const DEAL_TERM_METRICS: readonly DealTermMetricSpec[] = [
     value: absV('ro_bias'), display: biasDisplay('ro_bias'), sample: n('ro_upfront_n'), minSample: 30, format: 'logx' },
   // ── rNPV engine ──────────────────────────────────────────────────────
   missMetric('rnpv_upfront', 'rNPV engine upfront typical miss, 2025-26 deals', 'rnpv', 'rnpv_upfront_mdae', 'rnpv_n'),
+  // dtm-1.2: the engine's implied total deal value is shown to users next to the upfront, so it is scored too.
+  missMetric('rnpv_total', 'rNPV engine total deal value typical miss, 2025-26 deals', 'rnpv', 'rnpv_total_mdae', 'rnpv_total_n'),
   // ── inputs ───────────────────────────────────────────────────────────
   { key: 'input_coverage', dimension: 'inputs', label: 'Primary-sourced deals the calculator can price', poor: 0.5, target: 0.95,
     value: (s) => (s.universe_deals ? (s.priceable_deals as number) / (s.universe_deals as number) : null), sample: n('universe_deals'), minSample: 500, format: 'pct' },

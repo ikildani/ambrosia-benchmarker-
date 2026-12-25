@@ -18,7 +18,8 @@ import type { DealFeatures, DealTypeKey, ModalityKey, Stage, TerritoryKey } from
 export type FactorName =
   | 'stage' | 'dealType' | 'stage:dealType' | 'ta' | 'stage:ta' | 'modality' | 'territory'
   | 'licenseeTier' | 'chinaLicensor' | 'multiAsset'
-  | 'family:stage' | 'family:ta' | 'family:territory' | 'family:licenseeTier';
+  | 'family:stage' | 'family:ta' | 'family:territory' | 'family:licenseeTier'
+  | 'territory:chinaLicensor' | 'stage:licenseeTier';
 
 export const MAIN_FACTORS: FactorName[] = ['stage', 'dealType', 'ta', 'modality', 'territory', 'licenseeTier', 'chinaLicensor', 'multiAsset'];
 export const INTERACTION_FACTORS: FactorName[] = ['stage:dealType', 'stage:ta'];
@@ -27,7 +28,14 @@ export const INTERACTION_FACTORS: FactorName[] = ['stage:dealType', 'stage:ta'];
  * counterparty effects differ by deal family, partially pooled (main-effect shrinkage) toward the shared effects.
  */
 export const FAMILY_FACTORS: FactorName[] = ['family:stage', 'family:ta', 'family:territory', 'family:licenseeTier'];
-export const ALL_FACTORS: FactorName[] = [...MAIN_FACTORS, ...INTERACTION_FACTORS, ...FAMILY_FACTORS];
+/**
+ * Optional (Hyper.chinaTerritory): China-originated deals priced differently by territory granted. A Chinese
+ * licensor granting global or ex-China rights is an out-licensing deal; one granting China rights is a domestic one.
+ */
+export const CHINA_FACTORS: FactorName[] = ['territory:chinaLicensor'];
+/** Optional (Hyper.stageTier): the top-20 premium differs by stage. */
+export const STAGE_TIER_FACTORS: FactorName[] = ['stage:licenseeTier'];
+export const ALL_FACTORS: FactorName[] = [...MAIN_FACTORS, ...INTERACTION_FACTORS, ...FAMILY_FACTORS, ...CHINA_FACTORS, ...STAGE_TIER_FACTORS];
 
 export interface Hyper {
   /** Shrinkage (pseudo-deal count) for main effects. */
@@ -55,7 +63,25 @@ export interface Hyper {
    * split-conformal for a drifting market). null / absent = unweighted.
    */
   calibrationHalfLife?: number | null;
+  /** Fit the territory x China-licensor interaction (shrunk like the other interactions). */
+  chinaTerritory?: boolean;
+  /** Fit the stage x licensee-tier interaction. */
+  stageTier?: boolean;
+  /** Trend deviation for China-originated deals, ridge-shrunk like the stage trend. null / 0 = off. */
+  chinaTrendLambda?: number | null;
+  /**
+   * Fit a second, marginal model without the deal-context factors (counterparty tier, licensor origin, multi-asset
+   * scope) and use it when none of those answers is given. Averaging the full model's context effects over the deal
+   * mix assumes the context is independent of stage, area and deal type; it is not (top-20 licensees buy a
+   * different mix of deals), so the marginal fit is the direct estimate of "what does a deal like this pay".
+   */
+  marginalModel?: boolean;
+  /** Targets that get the marginal model (set by the fit; fitTarget turns it into marginalModel per target). */
+  marginalTargets?: Array<'upfront' | 'total'>;
 }
+
+/** Factors that carry the optional deal-context answers. */
+export const CONTEXT_FACTORS: FactorName[] = ['licenseeTier', 'chinaLicensor', 'multiAsset', 'family:licenseeTier', 'territory:chinaLicensor', 'stage:licenseeTier'];
 
 export interface FactorFit {
   effects: Record<string, number>;
@@ -74,7 +100,11 @@ export interface Quantiles { p10: number; p25: number; p50: number; p75: number;
 export const TREND_EXTRAPOLATION_YEARS = 1;
 
 /** Linear trend in log value per year: + slope x (year - center), year capped at maxYear + TREND_EXTRAPOLATION_YEARS. */
-export interface TrendFit { slope: number; center: number; maxYear: number; byStage?: Record<string, number> }
+export interface TrendFit {
+  slope: number; center: number; maxYear: number; byStage?: Record<string, number>;
+  /** Extra slope for China-originated deals, and their recency-weighted share (used when origin is unknown). */
+  china?: number; chinaShare?: number;
+}
 
 export interface TargetFit {
   mu: number;
@@ -89,6 +119,8 @@ export interface TargetFit {
    * (averaged over the deal mix), which miss by more: used when the counterparty tier is unknown.
    */
   partial?: Pick<TargetFit, 'scale' | 'z'>;
+  /** Marginal fit without the deal-context factors (Hyper.marginalModel), used when no context answer is given. */
+  marginal?: Pick<TargetFit, 'mu' | 'factors' | 'trend'>;
   /** Training deal counts per comparable cell "stage|ta|family" and "stage|family". */
   cellCounts: Record<string, number>;
   n: number;
@@ -136,6 +168,8 @@ export function levelOf(f: PartialFeatures, factor: FactorName): string | undefi
     case 'family:ta': return `${dealFamily(f.dealType)}|${f.ta}`;
     case 'family:territory': return `${dealFamily(f.dealType)}|${f.territory}`;
     case 'family:licenseeTier': return f.licenseeTier === undefined ? undefined : `${dealFamily(f.dealType)}|${f.licenseeTier}`;
+    case 'territory:chinaLicensor': return f.chinaLicensor === undefined ? undefined : `${f.territory}|${f.chinaLicensor}`;
+    case 'stage:licenseeTier': return f.licenseeTier === undefined ? undefined : `${f.stage}|${f.licenseeTier}`;
   }
 }
 
@@ -159,11 +193,13 @@ export function linearPredictor(fit: Pick<TargetFit, 'mu' | 'factors' | 'trend'>
   let y = fit.mu;
   if (fit.trend) {
     const x = Math.min(f.year ?? fit.trend.maxYear, fit.trend.maxYear + TREND_EXTRAPOLATION_YEARS) - fit.trend.center;
-    y += (fit.trend.slope + (fit.trend.byStage?.[f.stage] ?? 0)) * x;
+    const china = fit.trend.china ? fit.trend.china * (f.chinaLicensor === undefined ? (fit.trend.chinaShare ?? 0) : f.chinaLicensor ? 1 : 0) : 0;
+    y += (fit.trend.slope + (fit.trend.byStage?.[f.stage] ?? 0) + china) * x;
   }
   for (const factor of ALL_FACTORS) {
     const ff = fit.factors[factor];
-    if (ff) y += effectOf(ff, levelOf(f, factor), factor === 'family:licenseeTier' ? `${dealFamily(f.dealType)}|` : '');
+    const prefix = factor === 'family:licenseeTier' ? `${dealFamily(f.dealType)}|` : factor === 'territory:chinaLicensor' ? `${f.territory}|` : factor === 'stage:licenseeTier' ? `${f.stage}|` : '';
+    if (ff) y += effectOf(ff, levelOf(f, factor), prefix);
   }
   return y;
 }
@@ -171,8 +207,10 @@ export function linearPredictor(fit: Pick<TargetFit, 'mu' | 'factors' | 'trend'>
 /** Backfitting of the shrunken additive model. Deterministic: fixed factor order and iteration count. */
 export function fitAdditive(
   rows: FitRow[],
-  hyper: Pick<Hyper, 'lambdaMain' | 'lambdaInteraction' | 'trend' | 'familyEffects' | 'stageTrendLambda' | 'stageTrendGroups'>,
+  hyper: Pick<Hyper, 'lambdaMain' | 'lambdaInteraction' | 'trend' | 'familyEffects' | 'stageTrendLambda' | 'stageTrendGroups' | 'chinaTerritory' | 'chinaTrendLambda' | 'stageTier'>,
   iterations = 40,
+  /** Leave these factors out entirely (the marginal model drops the deal-context factors). */
+  exclude: FactorName[] = [],
 ): Pick<TargetFit, 'mu' | 'factors' | 'n' | 'trend'> {
   const sw = rows.reduce((s, r) => s + r.w, 0);
   const mu = rows.reduce((s, r) => s + r.w * r.y, 0) / sw;
@@ -182,11 +220,18 @@ export function fitAdditive(
   const sxx = rows.reduce((s, r, i) => s + r.w * xs[i] * xs[i], 0);
   const trendC = new Float64Array(rows.length);
   const stageTC = new Float64Array(rows.length);
+  const chinaTC = new Float64Array(rows.length);
   const byStage: Record<string, number> = {};
+  let chinaSlope = 0;
+  const chinaShare = rows.reduce((s, r) => s + (r.f.chinaLicensor ? r.w : 0), 0) / sw;
   let slope = 0;
   const factors = {} as Record<FactorName, FactorFit>;
   const levels: Record<string, string[]> = {};
-  for (const factor of ALL_FACTORS) {
+  // Optional factors that are off are not stored at all (so a model without them serializes as before).
+  const used = ALL_FACTORS.filter((f) => (!CHINA_FACTORS.includes(f) || hyper.chinaTerritory)
+    && (!STAGE_TIER_FACTORS.includes(f) || hyper.stageTier) && !exclude.includes(f));
+  const active = used.filter((f) => !f.startsWith('family:') || hyper.familyEffects);
+  for (const factor of used) {
     const counts: Record<string, number> = {};
     const mix: Record<string, number> = {};
     const lv = rows.map((r) => levelOf(r.f, factor) as string);
@@ -195,10 +240,10 @@ export function fitAdditive(
     factors[factor] = { effects: {}, counts, mix };
   }
   const contrib: Record<string, Float64Array> = {};
-  for (const factor of ALL_FACTORS) contrib[factor] = new Float64Array(rows.length);
+  for (const factor of used) contrib[factor] = new Float64Array(rows.length);
   // Integer level codes per factor (first-seen order), so the inner loops avoid string-keyed lookups.
   const codes: Record<string, { idx: Int32Array; names: string[] }> = {};
-  for (const factor of ALL_FACTORS) {
+  for (const factor of used) {
     const names: string[] = []; const pos = new Map<string, number>();
     const idx = new Int32Array(rows.length);
     levels[factor].forEach((l, i) => { let j = pos.get(l); if (j === undefined) { j = names.length; pos.set(l, j); names.push(l); } idx[i] = j; });
@@ -206,9 +251,9 @@ export function fitAdditive(
   }
   const fitted = new Float64Array(rows.length).fill(mu);
   for (let it = 0; it < iterations; it++) {
-    for (const factor of ALL_FACTORS) {
-      const lambda = INTERACTION_FACTORS.includes(factor) ? hyper.lambdaInteraction : hyper.lambdaMain;
-      if (factor.startsWith('family:') && !hyper.familyEffects) continue;
+    for (const factor of used) {
+      const lambda = INTERACTION_FACTORS.includes(factor) || CHINA_FACTORS.includes(factor) || STAGE_TIER_FACTORS.includes(factor) ? hyper.lambdaInteraction : hyper.lambdaMain;
+      if (!active.includes(factor)) continue;
       const c = contrib[factor];
       const { idx, names } = codes[factor];
       const num = new Float64Array(names.length);
@@ -264,6 +309,21 @@ export function fitAdditive(
           stageTC[i] = v;
         }
       }
+      if (hyper.chinaTrendLambda && !exclude.includes('chinaLicensor')) {
+        const tau = hyper.chinaTrendLambda * (sxx / sw);
+        let num = 0; let den = 0;
+        for (let i = 0; i < rows.length; i++) {
+          if (!rows[i].f.chinaLicensor) continue;
+          num += rows[i].w * xs[i] * (rows[i].y - (fitted[i] - chinaTC[i]));
+          den += rows[i].w * xs[i] * xs[i];
+        }
+        chinaSlope = num / (den + tau);
+        for (let i = 0; i < rows.length; i++) {
+          const v = rows[i].f.chinaLicensor ? chinaSlope * xs[i] : 0;
+          fitted[i] += v - chinaTC[i];
+          chinaTC[i] = v;
+        }
+      }
     }
   }
   // Fold any drift of the effects' weighted mean back into mu.
@@ -271,7 +331,10 @@ export function fitAdditive(
   for (let i = 0; i < rows.length; i++) resid += rows[i].w * (rows[i].y - fitted[i]);
   return {
     mu: mu + resid / sw, factors, n: rows.length,
-    trend: hyper.trend ? { slope, center, maxYear, ...(hyper.stageTrendLambda ? { byStage } : {}) } : null,
+    trend: hyper.trend ? {
+      slope, center, maxYear, ...(hyper.stageTrendLambda ? { byStage } : {}),
+      ...(hyper.chinaTrendLambda && !exclude.includes('chinaLicensor') ? { china: chinaSlope, chinaShare } : {}),
+    } : null,
   };
 }
 
@@ -359,6 +422,7 @@ export function roundFit<T extends Pick<TargetFit, 'mu' | 'factors' | 'trend'>>(
   const trend = fit.trend ? {
     slope: r6(fit.trend.slope), center: r6(fit.trend.center), maxYear: r6(fit.trend.maxYear),
     ...(fit.trend.byStage ? { byStage: Object.fromEntries(Object.entries(fit.trend.byStage).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, r6(v)])) } : {}),
+    ...(fit.trend.china !== undefined ? { china: r6(fit.trend.china), chinaShare: r6(fit.trend.chinaShare ?? 0) } : {}),
   } : null;
   return { ...fit, mu: r6(fit.mu), factors, trend };
 }
@@ -382,8 +446,13 @@ export function confidenceFor(nCell: number, nStage: number): Confidence {
   return 'low';
 }
 
+/** No deal-context answer at all: the marginal model applies (when fitted). */
+export function noDealContext(f: PartialFeatures): boolean {
+  return f.licenseeTier === undefined && f.chinaLicensor === undefined && f.multiAsset === undefined;
+}
+
 export function predictTarget(fit: TargetFit, f: PartialFeatures): TermPrediction {
-  const eta = linearPredictor(fit, f);
+  const eta = linearPredictor(fit.marginal && noDealContext(f) ? fit.marginal : fit, f);
   const cal = f.licenseeTier === undefined && fit.partial ? fit.partial : fit;
   const s = cal.scale.global * (cal.scale.byStage[f.stage] ?? 1) * (cal.scale.byDealType[f.dealType] ?? 1);
   const zq = cal.z;
