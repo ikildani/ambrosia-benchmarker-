@@ -62,6 +62,13 @@ export interface GamTrainOptions {
    * coverage is higher for programs that were later licensed (deal records feed the classifier).
    */
   neutralMissing?: ReadonlySet<number>;
+  /**
+   * v10: monotone constraints, feature index -> +1 (non-decreasing in the value) or -1
+   * (non-increasing). A split on a constrained feature is accepted only when its present-value
+   * leaves respect the direction; every stump is then monotone, so their sum is too. The missing
+   * bin is unconstrained (missing is not an ordered value).
+   */
+  monotone?: ReadonlyMap<number, 1 | -1>;
 }
 
 export interface GamFit {
@@ -152,6 +159,7 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
   const patience = opts.patience ?? 40;
   const rowW = opts.rowWeights ?? new Array<number>(n).fill(1);
   const neutralMissing: ReadonlySet<number> = opts.neutralMissing ?? new Set<number>();
+  const monotone: ReadonlyMap<number, 1 | -1> = opts.monotone ?? new Map<number, 1 | -1>();
 
   let wPosSum = 0;
   let wNegSum = 0;
@@ -231,6 +239,7 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
       let Hm = 0;
       const bj = bins[j];
       const neutral = neutralMissing.has(j);
+      const sign = monotone.get(j) ?? 0;
       for (let i = 0; i < n; i++) {
         const b = bj[i];
         if (b < 0) { if (!neutral) { Gm += g[i]; Hm += h[i]; } } else { G[b] += g[i]; H[b] += h[i]; }
@@ -252,6 +261,9 @@ export function trainGam(X: readonly (readonly (number | null)[])[], y: readonly
           const hr = Ht - hl;
           if (hl < minChild || hr < minChild) continue;
           const gain = (gl * gl) / (hl + lambda) + (gr * gr) / (hr + lambda) - parent;
+          // Monotone: present bins <= k get the left value, > k the right value (k = -1 splits
+          // missing vs present and leaves the present bins ordered as they were).
+          if (sign !== 0 && k >= 0 && sign * (-gr / (hr + lambda) - -gl / (hl + lambda)) < 0) continue;
           if (gain > bestGain + 1e-12) {
             bestGain = gain; bestJ = j; bestSplit = k; bestMissingLeft = mLeft;
             bestLeft = -gl / (hl + lambda); bestRight = -gr / (hr + lambda);

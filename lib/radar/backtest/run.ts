@@ -891,7 +891,7 @@ export async function augmentSnapshots(supabase: SupabaseClient, rows: LoadedSna
   return { notes, errors };
 }
 
-export interface GamSettings { learningRate: number; lambda: number; maxBins: number; maxRounds: number; patience: number; minChildWeightShare: number; /** v8: training-row weight halves every this many months before TRAIN_TO (0 = off). */ recencyHalfLifeMonths?: number }
+export interface GamSettings { learningRate: number; lambda: number; maxBins: number; maxRounds: number; patience: number; minChildWeightShare: number; /** v8: training-row weight halves every this many months before TRAIN_TO (0 = off). */ recencyHalfLifeMonths?: number; /** v10: monotone direction per feature name (gam.ts `monotone`); absent = unconstrained. */ monotone?: Readonly<Record<string, 1 | -1>> }
 
 /**
  * Boosting settings. Rounds are chosen by early stopping on the 2024-H2 slice; the rest were
@@ -974,6 +974,7 @@ export function trainAndEvaluate(
     rowWeights: train.map(r => r.weight * recencyWeight(r.as_of, settings.recencyHalfLifeMonths ?? 0)),
     classWeightPos: 'balanced',
     neutralMissing,
+    monotone: settings.monotone ? new Map(names.flatMap((n, j) => (settings.monotone![n] ? [[j, settings.monotone![n]] as [number, 1 | -1]] : []))) : undefined,
     valid: calib.length ? { X: calibX, y: calib.map(r => r.label), w: calib.map(r => r.weight) } : undefined,
   });
   // Training weights = class weight × (1 / sampling rate); ln(class weight) moves the intercept back
