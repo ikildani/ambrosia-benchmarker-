@@ -23,6 +23,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import { readSyncCursor, writeSyncCursor } from '@/lib/radar/sync-cursor';
 import { lifeScienceNameMismatch, normalizeFilerName, secNameMatches } from './sec-name-match';
+import { classifyGoingConcernText, corroborateGoingConcern, filingHtmlToText } from './going-concern';
 
 // ═══════════════════════════════════════════════════════════════════════
 // CONSTANTS
@@ -541,10 +542,13 @@ export function extractFinancialRows(
     });
   }
   // Going-concern / ATM flags describe the present; only stamp the newest row.
+  // A runway above two years contradicts a going-concern conclusion.
   rows.forEach((r, i) => {
     if (i > 0) {
       r.going_concern = null;
       r.atm_or_shelf_filed = null;
+    } else {
+      r.going_concern = corroborateGoingConcern(r.going_concern, r.runway_months);
     }
   });
   return rows;
@@ -593,9 +597,11 @@ export interface EftsHit {
 }
 
 /**
- * Going concern = the full-text search returned a hit for the company's most
- * recent 10-K / 10-Q accession. Scoping to the latest filing avoids marking
- * companies whose risk-factor boilerplate mentioned the phrase years ago.
+ * Going-concern CANDIDATE = the full-text search returned a "substantial doubt"
+ * hit for the company's most recent 10-K / 10-Q / 20-F accession. Risk-factor
+ * boilerplate ("could raise substantial doubt") also hits, so a candidate must
+ * be confirmed against the filing text (confirmGoingConcernFromFiling) and the
+ * runway (corroborateGoingConcern) before it is stored as true.
  */
 export function detectGoingConcern(hits: EftsHit[], latest: FilingRef | null): boolean | null {
   if (!latest) return null;
@@ -604,6 +610,24 @@ export function detectGoingConcern(hits: EftsHit[], latest: FilingRef | null): b
     const acc = (h._source?.accession_number ?? h._source?.adsh ?? '').replace(/-/g, '');
     return acc === target;
   });
+}
+
+/** URL of a filing's primary document, or null when the submissions feed omitted it. */
+export function filingDocumentUrl(cik: string, filing: FilingRef): string | null {
+  if (!filing.primaryDocument) return null;
+  return `https://www.sec.gov/Archives/edgar/data/${stripCik(cik)}/${filing.accessionNumber.replace(/-/g, '')}/${filing.primaryDocument}`;
+}
+
+/**
+ * Read the filing and keep the going-concern flag only for conclusive auditor /
+ * management language. Null (unknown) when the document cannot be read, never true.
+ */
+export async function confirmGoingConcernFromFiling(cik: string, filing: FilingRef): Promise<boolean | null> {
+  const url = filingDocumentUrl(cik, filing);
+  if (!url) return null;
+  const html = await secGetText(url, 60_000);
+  if (html === null) return null;
+  return classifyGoingConcernText(filingHtmlToText(html)).classification === 'conclusive';
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -902,8 +926,12 @@ export async function runCompanyFinancials(
       try {
         const hits = await searchGoingConcernHits(cik, now);
         goingConcern = detectGoingConcern(hits, latest);
+        // A "substantial doubt" hit is only a candidate: read the filing and keep
+        // it only when the auditor or management concludes doubt exists.
+        if (goingConcern && latest) goingConcern = await confirmGoingConcernFromFiling(cik, latest);
       } catch (err) {
         errors.push(`efts ${c.name}: ${errMsg(err)}`);
+        goingConcern = null;
       }
       const after = state.byCompany?.[c.id] ?? null;
       const extracted = extractFinancialRows(facts, c.id, cik, {
@@ -923,6 +951,15 @@ export async function runCompanyFinancials(
       if (rows.length === 0) {
         // Nothing new; still refresh the present-tense flags on the newest stored row.
         if (after) {
+          if (goingConcern) {
+            const { data: stored } = await supabase
+              .from('company_financials')
+              .select('runway_months')
+              .eq('company_id', c.id)
+              .eq('fiscal_period_end', after)
+              .limit(1);
+            goingConcern = corroborateGoingConcern(goingConcern, (stored?.[0] as { runway_months: number | null } | undefined)?.runway_months ?? null);
+          }
           await supabase
             .from('company_financials')
             .update({ going_concern: goingConcern, atm_or_shelf_filed: atm.filed, fetched_at: now.toISOString() })

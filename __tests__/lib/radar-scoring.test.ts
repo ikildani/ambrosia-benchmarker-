@@ -82,7 +82,8 @@ function fullyEvidencedBundle(asset: AssetForScoring): EvidenceBundle {
   ev.company.pressReleases = [
     { id: 'pr1', headline: `${asset.asset_name} met primary endpoint in pivotal study; late-breaking oral presentation at ASCO`, body_text: 'seeking partner for global rights available', published_at: day(10), source_url: 'https://x/1' },
     { id: 'pr2', headline: `${asset.asset_name} receives breakthrough therapy designation; oral presentation at ESMO`, body_text: 'exploring strategic alternatives, out-licensing, regional partner', published_at: day(20), source_url: 'https://x/2' },
-    { id: 'pr3', headline: 'Company appoints Chief Business Officer to lead business development and licensing', body_text: 'strategic review, restructuring, workforce reduction', published_at: day(30), source_url: 'https://x/3' },
+    // Strategic-review keywords count only when the headline names the company (press-subject.ts).
+    { id: 'pr3', headline: `${asset.company_name} appoints Chief Business Officer to lead business development and licensing`, body_text: `${asset.company_name} announced a strategic review, restructuring and workforce reduction.`, published_at: day(30), source_url: 'https://x/3' },
     { id: 'pr4', headline: 'Company announces strategic partnerships and corporate development hire', body_text: '', published_at: day(40), source_url: 'https://x/4' },
     { id: 'pr5', headline: 'Company head of partnerships joins; licensing discussions', body_text: '', published_at: day(50), source_url: 'https://x/5' },
   ];

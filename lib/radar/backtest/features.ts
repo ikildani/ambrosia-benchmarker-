@@ -36,6 +36,8 @@ import { escapeLikePattern, phasePrior, availabilityFactor, normalizePhase } fro
 import type { SignConstraint } from '@/lib/radar/backtest/model';
 import { buildCompetitionFeatures, COMPETITION_FEATURE_NAMES, type CompetitionFeatureName, type ProgramEntryIndex } from '@/lib/radar/backtest/competition';
 import { BUYER_DEMAND_FEATURE_NAMES } from '@/lib/radar/backtest/buyer-demand';
+import { headlineNamesCompany } from '@/lib/radar/press-subject';
+import { classifyGoingConcernSentence, corroborateGoingConcern, GOING_CONCERN_MAX_RUNWAY_MONTHS } from '@/lib/ingestion/going-concern';
 
 // ═══════════════════════════════════════════════════════════════════════
 // FEATURE SPEC — the documented, versioned vector
@@ -682,8 +684,10 @@ export function buildFeatureVector(bundle: FeatureBundle, asOf: Date): FeatureVe
       values.atm_or_shelf_filed = latest.atm_or_shelf_filed === null || latest.atm_or_shelf_filed === undefined ? null : latest.atm_or_shelf_filed ? 1 : 0;
       if (latest.atm_or_shelf_filed) addEvidence('atm_or_shelf_filed', { source: 'company_financials', source_url: latest.source_url ?? null, date: latest.fiscal_period_end, text: 'ATM program or shelf registration on file' });
       // Low-precision proxy; overridden below when company_intent_signals is readable.
-      values.going_concern = latest.going_concern ? 1 : latest.going_concern === false ? 0 : null;
-      if (latest.going_concern) addEvidence('going_concern', { source: 'company_financials', source_url: latest.source_url ?? null, date: latest.fiscal_period_end, text: 'Full-text "substantial doubt" match in the latest filing (proxy)' });
+      // A runway above two years contradicts the flag (risk-factor boilerplate hits).
+      const gc = corroborateGoingConcern(latest.going_concern ?? null, values.runway_months ?? null);
+      values.going_concern = gc ? 1 : gc === false ? 0 : null;
+      if (gc) addEvidence('going_concern', { source: 'company_financials', source_url: latest.source_url ?? null, date: latest.fiscal_period_end, text: 'Going-concern finding (auditor or management conclusion) in the latest filing' });
     } else {
       values.runway_months = null; values.runway_under_12 = null; values.atm_or_shelf_filed = null; values.going_concern = null;
     }
@@ -702,6 +706,7 @@ export function buildFeatureVector(bundle: FeatureBundle, asOf: Date): FeatureVe
     const twelveAgo = monthsAgoMs(asOf, 12);
     for (const s of bundle.intentSignals) {
       if (!onOrBefore(s.observed_at, asOf)) continue;
+      if (!intentSignalQualifies(s, values.runway_months ?? null)) continue;
       const t = parseDate(s.observed_at)!;
       const ageMonths = monthsBetween(t, asOfMs);
       const decay = Math.pow(0.5, ageMonths / INTENT_HALF_LIFE_MONTHS);
@@ -751,7 +756,8 @@ export function buildFeatureVector(bundle: FeatureBundle, asOf: Date): FeatureVe
       if (cats.includes('licensing')) { licensing++; addEvidence('press_licensing_12m', ev); }
       if (cats.includes('executive_hire') && BD_PRESS_RE.test(pr.headline)) { bdHires++; addEvidence('bd_hire_12m', ev); }
       if (cats.includes('layoffs')) { layoffs++; addEvidence('layoffs_12m', ev); }
-      if (cats.includes('strategic_review')) { strategic++; addEvidence('strategic_review_12m', ev); }
+      // The category is per item; count it only when the headline is about this company.
+      if (cats.includes('strategic_review') && headlineNamesCompany(pr.headline, asset.company_name)) { strategic++; addEvidence('strategic_review_12m', ev); }
     }
     values.press_licensing_12m = licensing;
     if (lastRaise !== null && lastRaiseRow) {
@@ -1004,6 +1010,22 @@ export function buildFeatureVector(bundle: FeatureBundle, asOf: Date): FeatureVe
   };
 }
 
+/**
+ * Going-concern intent signals are LLM-extracted quotes; many are hypothetical
+ * risk-factor lines ("could raise substantial doubt"), "doubt has been
+ * alleviated", or plain funding-need sentences. Count one only when the quote is
+ * a conclusive finding (or a bare "substantial doubt" fragment with a known
+ * runway of two years or less), and never when the runway contradicts it.
+ * Other signal types pass through.
+ */
+export function intentSignalQualifies(sig: Pick<IntentSignalRow, 'signal_type' | 'quote'>, runwayMonths: number | null): boolean {
+  if ((sig.signal_type || '').toLowerCase() !== 'going_concern_language') return true;
+  const cls = classifyGoingConcernSentence(sig.quote ?? '');
+  const runwayKnown = runwayMonths !== null && Number.isFinite(runwayMonths);
+  const ok = cls === 'conclusive' || (cls === 'unclear' && runwayKnown && runwayMonths! <= GOING_CONCERN_MAX_RUNWAY_MONTHS);
+  return ok && corroborateGoingConcern(true, runwayMonths) === true;
+}
+
 const AMENDMENT_TYPES = new Set(['form_d_amendment']);
 const LICENSING_INTENT_TYPES = new Set(['licensing_agreement', 'seeking_partner', 'strategic_review', 'restructuring']);
 const DISTRESS_TYPES = new Set(['profit_warning', 'going_concern_language']);
@@ -1073,6 +1095,7 @@ export function buildCandidateFeatures(
     let distress: IntentSignalRow | null = null;
     for (const sig of bundle.intentSignals) {
       if (!onOrBefore(sig.observed_at, asOf) || parseDate(sig.observed_at)! < twelveAgo) continue;
+      if (!intentSignalQualifies(sig, values.runway_months ?? null)) continue;
       const type = (sig.signal_type || '').toLowerCase();
       if (!lic && LICENSING_INTENT_TYPES.has(type)) lic = sig;
       if (!distress && DISTRESS_TYPES.has(type)) distress = sig;
