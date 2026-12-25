@@ -1,4 +1,5 @@
 import { computeQuickDealReadiness, cashFactor, financingFactor, regionalFactor, intentFactor, ownerFactor, asiaFactor, timingFactor, type ReadinessInputs, type LicensorDeal } from '@/lib/radar/buyside/readiness';
+import { dealCoversTerritory } from '@/lib/radar/buyside/territories';
 
 const now = new Date('2026-12-24T00:00:00Z');
 const deal = (over: Partial<LicensorDeal> = {}): LicensorDeal => ({
@@ -15,6 +16,24 @@ describe('readiness factors', () => {
     const f = cashFactor({ fiscal_period_end: '2026-09-30', runway_months: 10, going_concern: true, atm_or_shelf_filed: false, total_liquidity: 2e7, source_url: 'https://sec.gov/x', filed_at: '2026-11-10' }, now);
     expect(f.points).toBe(20);
     expect(f.sources[0].url).toBe('https://sec.gov/x');
+  });
+  it('cash: the "substantial doubt" phrase alone never counts (Hutchmed: US$1.37B in liquid assets, no runway figure)', () => {
+    const base = { fiscal_period_end: '2026-06-30', going_concern: true, atm_or_shelf_filed: false, total_liquidity: 1.37e9, source_url: 'https://sec.gov/x', filed_at: '2026-08-10' };
+    for (const runway_months of [null, 68]) {
+      const f = cashFactor({ ...base, runway_months }, now);
+      expect(f.points).toBe(0);
+      expect(f.detail).not.toMatch(/going-concern/);
+    }
+  });
+  it('intent: a strategic review counts only when the evidence names the owner', () => {
+    const sig = (evidence_text: string) => [{ signal_type: 'strategic_review', signal_value: 100, evidence_text, evidence_url: 'https://x', evidence_date: null }];
+    expect(intentFactor(sig('This week in charts: China deals, stock flatlines, matched: restructuring'), 'Hutchmed').points).toBe(0);
+    expect(intentFactor(sig('Hutchmed begins a strategic review'), 'Hutchmed').points).toBe(12);
+  });
+  it('regional: names the territory and does not read "other" as covering or excluding it', () => {
+    expect(regionalFactor([deal()], 'JP').detail).toBe('1 regional license on record; 1 covers Japan');
+    expect(dealCoversTerritory({ territory: 'other' }, 'JP')).toBe('unknown');
+    expect(dealCoversTerritory({ territory: 'other', territories_included: ['china'] }, 'JP')).toBe('no');
   });
   it('cash: no source, no points', () => {
     expect(cashFactor({ fiscal_period_end: '2026-09-30', runway_months: 3, going_concern: true, atm_or_shelf_filed: null, total_liquidity: null, source_url: null, filed_at: null }, now).points).toBe(0);

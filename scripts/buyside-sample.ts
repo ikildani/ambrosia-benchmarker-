@@ -16,6 +16,7 @@ import { config } from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { buildShortlistForProfile } from '@/lib/radar/buyside/loader';
 import { loadBuyerViews } from '@/lib/radar/buyside/buyer-view-loader';
+import { documentDate } from '@/lib/radar/buyside/buyer-view';
 import { bannedPhrasesIn, renderAssetBriefHtml, renderShortlistHtml } from '@/lib/radar/buyside/buyer-html';
 import { DEFAULT_PROFILE, exportableItems, type BuyerProfile } from '@/lib/radar/buyside/shortlist';
 import { criteriaLines } from '@/app/api/radar/_lib/buyside';
@@ -64,7 +65,7 @@ async function main() {
     phase_max: arg('phase-max') ?? 'phase_3',
     limit: 25,
   };
-  const asOf = new Date().toISOString().slice(0, 10);
+  const asOf = documentDate();
 
   console.log(`building ${territory} shortlist (read only)…`);
   const built = await buildShortlistForProfile(db, profile);

@@ -21,7 +21,7 @@
  * "no source on file".
  */
 
-import { dealCoversTerritory, isRegionalDeal } from './territories';
+import { dealCoversTerritory, isRegionalDeal, territoryName } from './territories';
 
 export interface ReadinessSource {
   label: string;
@@ -36,6 +36,8 @@ export interface ReadinessFactor {
   max: number;
   detail: string;
   sources: ReadinessSource[];
+  /** Regional factor only: the owner's deals that reach the buyer's territory. */
+  buyer_territory_deals?: number;
 }
 
 export interface QuickDealReadiness {
@@ -83,6 +85,7 @@ export interface IntentSignal {
 }
 
 export interface ReadinessInputs {
+  company_name?: string | null;
   phase: string | null;
   owner_type: string | null;
   company_type: string | null;
@@ -138,8 +141,10 @@ export function cashFactor(f: FinancialSnapshot | null, now: Date): ReadinessFac
   if (age != null && age > 18) return { ...base, points: 0, detail: `Last filing is ${Math.round(age)} months old`, sources: src };
   let points = 0;
   const parts: string[] = [];
-  if (f.going_concern) { points = 20; parts.push('going-concern language in the last filing'); }
   const r = f.runway_months;
+  // The stored flag is a full-text hit for "substantial doubt", which well-funded filers also
+  // print as boilerplate. It counts only when the reported runway is short as well.
+  if (f.going_concern && r != null && Number.isFinite(r) && r <= 12) { points = 20; parts.push('going-concern language in the last filing'); }
   if (r != null && Number.isFinite(r)) {
     const left = Math.max(0, r - (age ?? 0));
     parts.push(`about ${Math.round(left)} months of runway left`);
@@ -174,13 +179,16 @@ export function regionalFactor(deals: LicensorDeal[], buyerTerritory: string | n
     .slice(0, 4)
     .map(d => ({ label: `${d.asset_name ?? 'License'} to ${d.licensee_name ?? 'partner'} (${d.territory ?? 'regional'})`, url: d.source_url, date: d.announced_date }));
   const detail = `${regional.length} regional license${regional.length > 1 ? 's' : ''} on record` +
-    (intoBuyer.length ? `; ${intoBuyer.length} already reach ${buyerTerritory}, so the owner has done this market before` : '');
-  return { ...base, points: Math.min(points, base.max), detail, sources };
+    (intoBuyer.length ? `; ${intoBuyer.length} cover${intoBuyer.length > 1 ? '' : 's'} ${territoryName(buyerTerritory!)}` : '');
+  return { ...base, points: Math.min(points, base.max), detail, sources, buyer_territory_deals: intoBuyer.length };
 }
 
-export function intentFactor(signals: IntentSignal[]): ReadinessFactor {
+export function intentFactor(signals: IntentSignal[], companyName?: string | null): ReadinessFactor {
   const base = { key: 'intent' as const, label: 'Partnering intent', max: 15 };
+  // News roundups match on keywords: a strategic review counts only if the evidence names the owner.
+  const owner = (companyName ?? '').toLowerCase().split(/[^a-z0-9]+/).find(w => w.length >= 3) ?? null;
   const hits = signals
+    .filter(s => s.signal_type !== 'strategic_review' || !owner || (s.evidence_text ?? '').toLowerCase().includes(owner))
     .filter(s => INTENT_TYPES[s.signal_type] && (s.signal_value ?? 0) > 0 && s.evidence_url)
     .sort((a, b) => (b.signal_value ?? 0) - (a.signal_value ?? 0));
   if (!hits.length) return { ...base, points: 0, detail: 'No sourced partnering signal', sources: [] };
@@ -199,7 +207,7 @@ export function timingFactor(phase: string | null, catalyst: ReadinessInputs['ne
   const p = PHASE_POINTS[phase ?? ''] ?? 0;
   const months = catalyst ? -(monthsBetween(catalyst.date, now) ?? 99) : null;
   const soon = months != null && months >= 0 && months <= 12;
-  const detail = `${(phase ?? 'unknown phase').replace(/_/g, ' ').replace('phase', 'Phase')}` +
+  const detail = `${(phase ?? 'unknown phase').replace('phase_1_2', 'phase 1/2').replace('phase_2_3', 'phase 2/3').replace(/_/g, ' ').replace('phase', 'Phase')}` +
     (soon && catalyst ? `; ${catalyst.label} expected ${monthYear(catalyst.date)}` : '; no dated catalyst in the next 12 months');
   return {
     ...base,
@@ -257,7 +265,7 @@ export function computeQuickDealReadiness(input: ReadinessInputs): QuickDealRead
     cashFactor(input.financials, now),
     financingFactor(input.financing, now),
     regionalFactor(input.licensor_deals, input.buyer_territory),
-    intentFactor(input.intent_signals),
+    intentFactor(input.intent_signals, input.company_name),
     timingFactor(input.phase, input.next_catalyst, now),
     ownerFactor(input.owner_type, input.company_type, input.annual_revenue_usd),
     asiaFactor(input.company_region, input.licensor_deals),

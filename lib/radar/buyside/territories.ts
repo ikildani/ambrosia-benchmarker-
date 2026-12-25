@@ -76,7 +76,8 @@ export function dealCoversTerritory(deal: DealTerritoryInput, code: string): 'ye
   if (!def) return 'unknown';
   const text = (deal.territory ?? '').toLowerCase().replace(/_/g, ' ');
   const arr = (deal.territories_included ?? []).map(s => s.toLowerCase());
-  if (!text.trim() && arr.length === 0) return 'unknown';
+  // "other" / "regional" alone says the grant is limited, not where: never read it as a no.
+  if (['', 'other', 'regional', 'unknown', 'undisclosed'].includes(text.trim()) && arr.length === 0) return 'unknown';
 
   const named = def.aliases.some(a => aliasHit(text, a)) || arr.some(x => def.aliases.some(a => aliasHit(x, a)));
   // "ex-China", "ex china", "excluding Greater China", "outside Japan"

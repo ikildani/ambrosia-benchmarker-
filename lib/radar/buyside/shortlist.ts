@@ -167,6 +167,10 @@ export function matchReasons(c: ShortlistCandidate, p: BuyerProfile): string[] {
 
 export function candidateFlags(c: ShortlistCandidate): string[] {
   const f: string[] = [];
+  // A partner with a deal in this territory may hold an option over the owner's other programs.
+  if (c.rights.state !== 'held' && c.verification.status !== 'verified' && c.readiness?.factors.some(f => (f.buyer_territory_deals ?? 0) > 0)) {
+    f.push('owner has a partner in this territory: check portfolio options');
+  }
   if (c.verification.status !== 'verified') f.push(c.verification.status === 'stale' ? 'Verification stale' : 'Not verified');
   if (c.rights.source === 'engine' || c.rights.state === 'unknown') f.push('Territory rights unconfirmed');
   if (c.partnership_status === 'partially_partnered') f.push('Partnered in some territories');

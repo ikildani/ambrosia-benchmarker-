@@ -1,4 +1,4 @@
-import { assembleBuyerView, noDashes, programLetter, usDate, type BuyerAssetInput } from '@/lib/radar/buyside/buyer-view';
+import { assembleBuyerView, documentDate, programName, noDashes, programLetter, usDate, type BuyerAssetInput } from '@/lib/radar/buyside/buyer-view';
 import { bannedPhrasesIn, renderAssetBriefHtml, renderShortlistHtml, PRELIMINARY_LABEL } from '@/lib/radar/buyside/buyer-html';
 import { buildDeterministicDraft, sanitizeModelDraft, UNCITED_LABEL, type EvidenceCandidate } from '@/lib/radar/buyside/rights-draft';
 
@@ -50,6 +50,19 @@ describe('buyer view', () => {
     const v = assembleBuyerView(input({ verification: verified }), { ...opts, anonymize: true, index: 0 });
     expect(v.title).toBe('Program A');
     expect(JSON.stringify({ ...v, sources: [] })).not.toMatch(/Example Bio|China Partner|ABC-101/);
+  });
+  it('never prints our inferences about an owner, even when they carry a source', () => {
+    const src = [{ label: 'Filing', url: 'https://www.sec.gov/x', date: '2026-11-01' }];
+    const factors = (['cash', 'financing', 'intent', 'asia', 'owner', 'engine'] as const).map(key => ({ key, label: key, points: 5, max: 10, detail: 'inference', sources: src }));
+    expect(assembleBuyerView(input({ readiness: { score: 60, band: 'high', factors } }), opts).momentum).toEqual([]);
+  });
+  it('cleans names and acronyms, and dates documents in New York time', () => {
+    expect(programName('luveltamab TAZEVIBULIN')).toBe('Luveltamab tazevibulin');
+    expect(programName('HMPL-523')).toBe('HMPL-523');
+    const v = assembleBuyerView(input({ asset: { ...asset, indication_specific: 'Cll' } }), opts);
+    expect(v.facts.find(f => f.label === 'Indication')?.value).toBe('CLL');
+    expect(v.facts.find(f => f.label === 'Modality')?.value).toBe('ADC');
+    expect(documentDate(new Date('2026-12-25T00:09:00Z'))).toBe('2026-12-24');
   });
   it('drops momentum without a source', () => {
     const v = assembleBuyerView(input(), opts);

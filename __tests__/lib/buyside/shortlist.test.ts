@@ -56,6 +56,11 @@ describe('ranking', () => {
     expect(out.items).toHaveLength(1);
     expect(out.excluded).toEqual([expect.objectContaining({ asset_id: 'n', reason: 'therapeutic area' })]);
   });
+  it('warns when the owner already has a partner in the buyer territory', () => {
+    const r: QuickDealReadiness = { ...readiness(50), factors: [{ key: 'regional', label: 'x', points: 17, max: 25, detail: 'x', sources: [], buyer_territory_deals: 1 }] };
+    expect(buildShortlist([cand({ readiness: r })], profile()).items[0].flags.join()).toMatch(/check portfolio options/);
+    expect(buildShortlist([cand()], profile()).items[0].flags.join()).not.toMatch(/portfolio/);
+  });
   it('flags unverified and unconfirmed rows and explains the match', () => {
     const [item] = buildShortlist([cand()], profile()).items;
     expect(item.flags).toEqual(expect.arrayContaining(['Not verified', 'Territory rights unconfirmed']));

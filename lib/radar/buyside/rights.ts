@@ -45,6 +45,8 @@ export interface RightsInputs {
   engine_rights: string[] | null;
 }
 
+const DEAL_TYPES = ['license', 'option', 'collaboration', 'acquisition'];
+
 export function resolveTerritoryRights(r: RightsInputs): TerritoryRights {
   const code = r.territory.toUpperCase();
   const v = r.verification;
@@ -56,10 +58,11 @@ export function resolveTerritoryRights(r: RightsInputs): TerritoryRights {
     const held = v.territories_confirmed_held.find(h => h.territory.toUpperCase() === code);
     if (held) return { state: 'held', source: 'verified', detail: held.holder, url: cite };
   }
-  const led = r.ledger?.find(l => l.territory.toUpperCase() === code && l.state !== 'unknown');
+  const here = (r.ledger ?? []).filter(l => l.territory.toUpperCase() === code);
+  const led = here.find(l => l.state === 'held') ?? (here.some(l => l.state === 'unknown') ? undefined : here[0]);
   if (led) return { state: led.state, source: 'ledger', detail: led.holder, url: led.url };
 
-  const covering = r.deals.find(d => ['license', 'option', 'collaboration', 'acquisition'].includes(d.deal_type ?? 'license') && dealCoversTerritory(d, code) === 'yes');
+  const covering = r.deals.find(d => DEAL_TYPES.includes(d.deal_type ?? 'license') && dealCoversTerritory(d, code) === 'yes');
   if (covering) {
     return {
       state: 'held',
@@ -68,6 +71,10 @@ export function resolveTerritoryRights(r: RightsInputs): TerritoryRights {
       url: covering.source_url,
     };
   }
+  // A deal of unstated or partial scope: the territory may be taken, so it is never called open.
+  const unclear = here.length > 0 || (r.ledger ?? []).some(l => l.territory === '*')
+    || r.deals.some(d => DEAL_TYPES.includes(d.deal_type ?? 'license') && dealCoversTerritory(d, code) === 'unknown');
+  if (unclear) return { state: 'unknown', source: 'deal', detail: null, url: null };
   const bucket = territoryDef(code)?.rightsBucket;
   const eng = r.engine_rights ?? [];
   if (eng.includes('unconfirmed') || eng.length === 0) return { state: 'unknown', source: 'none', detail: null, url: null };

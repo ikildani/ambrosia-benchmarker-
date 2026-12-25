@@ -63,14 +63,16 @@ table.doc>thead>tr>td,table.doc>tfoot>tr>td,table.doc>tbody>tr>td{padding:0}
 .head{padding:26px 56px 12px;display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #151a3d}
 .head .meta{text-align:right;font-size:8px;line-height:1.6;color:#656a9e;letter-spacing:.03em}
 .head .meta b{color:#151a3d;font-weight:600}
+.head img{display:block}
+.gap{height:14px}
 .foot{margin:12px 56px 0;border-top:1px solid #E5E2DB;padding:8px 0 18px;display:flex;justify-content:space-between;font-size:7.4px;color:#8E8EA0;letter-spacing:.03em}
 .foot b{color:#151a3d;font-weight:600}
-.content{padding:16px 56px 0}
+.content{padding:2px 56px 0}
 .kicker{font-size:8px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#1a9b85;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .stamp{display:inline-block;font-size:7.2px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;padding:3px 8px;border-radius:2px}
 .stamp.ok{background:#1a9b85;color:#fff}
 .stamp.pre{background:#FDF3E1;color:#8a5a00;border:1px solid #E8C98A}
-.preview{margin:10px 56px 0;padding:7px 12px;border:1px solid #E8C98A;background:#FDF3E1;color:#8a5a00;font-size:8.4px;font-weight:600;letter-spacing:.02em}
+.preview{margin:0 56px 12px;padding:7px 12px;border:1px solid #E8C98A;background:#FDF3E1;color:#8a5a00;font-size:8.4px;font-weight:600;letter-spacing:.02em}
 h1{font-family:'Cormorant Garamond',Georgia,serif;font-weight:700;font-size:27px;line-height:1.14;color:#151a3d;margin-top:6px}
 .sub{font-size:10.4px;color:#656a9e;margin-top:4px}
 .lede{font-size:10.4px;line-height:1.62;margin-top:10px;color:#3d4059}
@@ -117,7 +119,9 @@ ul.m li{font-size:9.2px;line-height:1.55;margin-bottom:3px;break-inside:avoid}
 }
 
 function header(): string {
-  return `<thead><tr><td><div class="head">${logoFullColor(150)}<div class="meta">${FIRM_LINE}<br>${CONTACT}</div></div></td></tr></thead>`;
+  // As an image, not inline SVG: gradient ids do not resolve in the repeated header on later pages.
+  const logo = `<img width="150" alt="Ambrosia Ventures" src="data:image/svg+xml;base64,${Buffer.from(logoFullColor(150)).toString('base64')}">`;
+  return `<thead><tr><td><div class="head">${logo}<div class="meta">${FIRM_LINE}<br>${CONTACT}</div></div><div class="gap"></div></td></tr></thead>`;
 }
 
 function footer(opts: RenderOptions): string {
@@ -168,7 +172,7 @@ function momentumList(v: BuyerAssetView): string {
   if (!v.momentum.length && !v.deals.length) return '';
   const m = v.momentum.map(x => `<li>${t(x.text)}${ref(x.source)}</li>`).join('');
   const d = v.deals.map(x => `<li>${t(x.text)}${ref(x.source)}${x.date ? ` <span class="date">${esc(usMonth(x.date))}</span>` : ''}</li>`).join('');
-  return `${m ? `<h4>Why it could move quickly</h4><ul class="m">${m}</ul>` : ''}${d ? `<h4 style="margin-top:6px">Recorded transactions</h4><ul class="m">${d}</ul>` : ''}`;
+  return `${m ? `<h4>Track record and timing</h4><ul class="m">${m}</ul>` : ''}${d ? `<h4 style="margin-top:6px">Recorded transactions</h4><ul class="m">${d}</ul>` : ''}`;
 }
 
 function doc(title: string, body: string, opts: RenderOptions): string {
@@ -220,7 +224,7 @@ export function renderShortlistHtml(views: BuyerAssetView[], opts: ShortlistRend
     { n: String(views.length), l: `programs that fit the brief, as of ${usDate(opts.asOf)}` },
     { n: `${verified} of ${views.length}`, l: `with ${where} rights verified against public sources` },
     { n: String(new Set(views.map(v => v.owner_line.split(/[(,]/).pop()?.replace(')', '').trim())).size), l: 'owner regions represented' },
-    { n: String(views.filter(v => v.momentum.length > 0).length), l: 'with a dated reason to move now' },
+    { n: String(views.filter(v => v.momentum.length > 0).length), l: 'with a regional license or dated catalyst on record' },
   ].map(c => `<div class="card"><div class="n">${t(c.n)}</div><div class="l">${t(c.l)}</div></div>`).join('');
 
   const summary = views.map((v, i) => {
@@ -233,7 +237,7 @@ export function renderShortlistHtml(views: BuyerAssetView[], opts: ShortlistRend
 <div class="prog">
   <div class="ph"><div><div class="k">${esc(String(i + 1).padStart(2, '0'))} · ${t(v.area || 'Program')}</div><div class="h">${t(v.title)}</div><div class="o">${t(v.owner_line)} · ${t(v.stage)}</div></div><div>${stamp(v)}</div></div>
   <div class="body">
-    <div><h4>The program</h4>${factsTable(v)}${momentumList(v) ? `<div style="margin-top:6px">${momentumList(v)}</div>` : ''}</div>
+    <div>${v.facts.length ? `<h4>The program</h4>${factsTable(v)}` : ''}${momentumList(v) ? `<div style="margin-top:6px">${momentumList(v)}</div>` : ''}</div>
     <div><h4>Rights by territory</h4>${rightsTable(v)}${sourceList(v, !!opts.anonymize)}</div>
   </div>
 </div>`).join('');
@@ -245,7 +249,7 @@ export function renderShortlistHtml(views: BuyerAssetView[], opts: ShortlistRend
   const body = `
 <div class="kicker"><span>Shortlist · ${esc(where)} rights · Public information only</span></div>
 <h1>${t(heading)}</h1>
-<p class="lede">We screened the programs in ${esc(ENGINE_NAME)} against the brief below and kept programs whose owner is likely to license ${esc(where)} on its own. Each program shows its development stage, who holds which territory today and why it could move now, with a dated source for every fact.</p>
+<p class="lede">We screened the programs in ${esc(ENGINE_NAME)} against the brief below and kept programs whose owner is likely to license ${esc(where)} on its own. Each program shows its development stage, who holds which territory on record, and the owner's licensing history, with a dated source for every fact.</p>
 ${criteria}
 ${withheld}
 <div class="cards">${cards}</div>

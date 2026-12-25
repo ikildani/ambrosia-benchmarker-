@@ -99,9 +99,39 @@ export function phaseWords(p: string | null | undefined): string {
   return (p && PHASE_WORDS[p]) || 'Stage not disclosed';
 }
 
+const ACRONYMS = new Set(['adc', 'aml', 'all', 'cll', 'cml', 'sll', 'mds', 'dlbcl', 'nsclc', 'sclc', 'hcc', 'crc', 'rcc', 'gist', 'tnbc', 'itp', 'ibd', 'copd', 'ipf', 'als', 'sle', 'hiv', 'hbv', 'rsv', 'dna', 'rna', 'car', 'nk']);
+
 function title(s: string | null | undefined): string {
-  return (s ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim();
+  const raw = (s ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim();
+  const single = !/\s/.test(raw);
+  return raw.replace(/\b[A-Za-z]+\b/g, w => {
+    const l = w.toLowerCase();
+    // "all" is leukemia only when it stands alone.
+    if (ACRONYMS.has(l) && (l !== 'all' || single)) return l.toUpperCase();
+    if (l === 'mrna' || l === 'sirna' || l === 'mirna') return `${l.slice(0, -3)}RNA`;
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  });
 }
+
+/** Program names arrive in mixed case ("luveltamab TAZEVIBULIN"); codes such as HMPL-523 stay as they are. */
+export function programName(s: string): string {
+  const words = s.split(' ').map(w => (/^[A-Z]{6,}$/.test(w) ? w.toLowerCase() : w));
+  const first = words[0] ?? '';
+  words[0] = /^[a-z]{5,}$/.test(first) ? first.charAt(0).toUpperCase() + first.slice(1) : first;
+  return words.join(' ');
+}
+
+/** Today in New York, YYYY-MM-DD: a document made on December 24 is not dated December 25. */
+export function documentDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+/**
+ * The only readiness factors a buyer document may print: facts a cited source states
+ * outright. Cash runway, financing pressure and partnering intent are our own inferences
+ * about a named company; they rank programs internally and never leave the platform.
+ */
+export const BUYER_FACTORS: ReadonlySet<string> = new Set(['regional', 'timing']);
 
 /** US date: "December 24, 2026". */
 export function usDate(d: string | null | undefined): string {
@@ -152,7 +182,7 @@ export function assembleBuyerView(input: BuyerAssetInput, opts: AssembleOptions)
   const owner_line = anonymize
     ? `${ownerType}${region ? `, ${region}` : ''}`
     : `${ownerName}${region ? ` (${region})` : ''}`;
-  const name = String(a.display_name ?? a.program_name ?? a.asset_name ?? 'Program');
+  const name = programName(String(a.display_name ?? a.program_name ?? a.asset_name ?? 'Program'));
   const programTitle = anonymize ? programLetter(opts.index ?? 0) : name;
 
   // Registry record for the lead trial: the dated source for stage and indication.
@@ -213,7 +243,7 @@ export function assembleBuyerView(input: BuyerAssetInput, opts: AssembleOptions)
 
   const momentum: BuyerAssetView['momentum'] = [];
   for (const f of input.readiness?.factors ?? []) {
-    if (f.points <= 0 || f.key === 'engine' || f.key === 'owner') continue;
+    if (f.points <= 0 || !BUYER_FACTORS.has(f.key)) continue;
     const s = f.sources.find(x => isUrl(x.url));
     if (!s) continue;
     const n = cite(s.label, s.url, s.date);
@@ -227,7 +257,7 @@ export function assembleBuyerView(input: BuyerAssetInput, opts: AssembleOptions)
     .map(d => {
       const who = anonymize ? 'Owner' : (d.licensor_name ?? 'Owner');
       const partner = anonymize ? 'a partner' : (d.licensee_name ?? 'a partner');
-      const text = noDashes(`${title(d.deal_type ?? 'deal')}: ${who} with ${partner}, territory ${d.territory ?? 'not stated'}`);
+      const text = noDashes(`${title(d.deal_type ?? 'deal')}: ${who} with ${partner}, ${d.territory ? title(d.territory) : 'territory not stated'}`);
       return { text, source: cite(`${title(d.deal_type ?? 'Deal')} announcement`, d.source_url, d.announced_date), date: d.announced_date };
     });
 

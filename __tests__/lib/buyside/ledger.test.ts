@@ -1,16 +1,25 @@
 import { ledgerEntriesFromRow, isMissingRelation, phaseWindow } from '@/lib/radar/buyside/loader';
+import { resolveTerritoryRights } from '@/lib/radar/buyside/rights';
+import { BUYSIDE_TERRITORIES } from '@/lib/radar/buyside/territories';
 
 describe('territory ledger adapter (migration 219 optional)', () => {
-  it('reads the per-program array shape', () => {
-    expect(ledgerEntriesFromRow({ program_key: 'k', open_territories: ['jp', 'KR'], held_territories: ['CN'], holder: 'Partner', evidence_url: 'https://x' })).toEqual([
-      { territory: 'JP', state: 'open', holder: null, url: 'https://x' },
-      { territory: 'KR', state: 'open', holder: null, url: 'https://x' },
-      { territory: 'CN', state: 'held', holder: 'Partner', url: 'https://x' },
-    ]);
+  const row = (territory: string, status: string) => ledgerEntriesFromRow({ program_key: 'k', territory, status, holder_name: 'Partner', source_url: 'https://x' });
+  it.each(['licensed_out', 'optioned', 'co_development', 'acquired'])('reads %s as held under the buyer territory code', status => {
+    expect(row('japan', status)).toEqual([{ territory: 'JP', state: 'held', holder: 'Partner', url: 'https://x' }]);
   });
-  it('reads the per-territory row shape', () => {
-    expect(ledgerEntriesFromRow({ program_key: 'k', territory: 'cn', status: 'licensed', holder_name: 'Partner' })).toEqual([{ territory: 'CN', state: 'held', holder: 'Partner', url: null }]);
-    expect(ledgerEntriesFromRow({ program_key: 'k', territory: 'JP', state: 'available' })[0].state).toBe('open');
+  it('maps every buyer territory from at least one whole ledger territory', () => {
+    const leaves = ['us', 'canada', 'mexico', 'brazil', 'latam', 'eu', 'uk', 'switzerland', 'europe_other', 'russia_cis', 'turkey', 'israel', 'gcc', 'mena', 'africa', 'japan', 'china', 'hong_kong_macau', 'taiwan', 'south_korea', 'asean', 'india', 'asia_other', 'australia_nz'];
+    const held = new Set(leaves.flatMap(l => row(l, 'licensed_out')).filter(e => e.state === 'held').map(e => e.territory));
+    expect([...held].sort()).toEqual(BUYSIDE_TERRITORIES.map(t => t.code).sort());
+  });
+  it('partial, non-exclusive or unstated scope is never called open', () => {
+    const resolve = (ledger: ReturnType<typeof row>, territory = 'CN') => resolveTerritoryRights({ territory, verification: null, ledger, deals: [], engine_rights: ['global'] }).state;
+    expect(resolve([])).toBe('open');
+    expect(resolve(row('taiwan', 'licensed_out'))).toBe('unknown');
+    expect(resolve([...row('taiwan', 'licensed_out'), ...row('china', 'optioned')])).toBe('held');
+    expect(resolve(row('china', 'non_exclusive'))).toBe('unknown');
+    expect(resolve(row('unknown_scope', 'licensed_out'), 'JP')).toBe('unknown');
+    expect(resolve(row('china', 'retained_by_owner'))).toBe('open');
   });
   it('treats a missing table as absent, not an error', () => {
     expect(isMissingRelation({ code: '42P01' })).toBe(true);

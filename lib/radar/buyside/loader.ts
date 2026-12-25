@@ -81,17 +81,15 @@ export function isMissingRelation(error: { code?: string; message?: string } | n
 // Absent-table answer is cached for 10 minutes so a warm instance notices migration 219 landing.
 let ledgerMissingUntil = 0;
 
-/**
- * Per-territory rights from radar_program_territory_rights when that table exists.
- * Accepts either shape the ledger may take: one row per program with
- * `open_territories` / `held_territories` arrays, or one row per program x territory
- * with `territory` and `status`/`state`. Returns null when the table is absent.
- */
+/** Up to 25 rows per program; 40 programs stay under PostgREST's 1,000-row page. */
+const LEDGER_CHUNK = 40;
+
+/** Per-territory rights from radar_program_territory_rights; null when the table is absent. */
 export async function fetchTerritoryLedger(db: Db, programKeys: string[]): Promise<Map<string, LedgerEntry[]> | null> {
   if (Date.now() < ledgerMissingUntil) return null;
   const out = new Map<string, LedgerEntry[]>();
-  for (const part of chunks(uniq(programKeys))) {
-    const { data, error } = await db.from('radar_program_territory_rights').select('*').in('program_key', part);
+  for (const part of chunks(uniq(programKeys), LEDGER_CHUNK)) {
+    const { data, error } = await db.from('radar_program_territory_rights').select('program_key, territory, status, holder_name, source_url').in('program_key', part);
     if (error) {
       if (isMissingRelation(error)) { ledgerMissingUntil = Date.now() + 10 * 60_000; return null; }
       console.warn('[buyside] territory ledger read failed:', error.message);
@@ -107,20 +105,39 @@ export async function fetchTerritoryLedger(db: Db, programKeys: string[]): Promi
   return out;
 }
 
-/** Normalize one ledger row (either shape) into entries. Exported for tests. */
+/**
+ * Ledger territories (radar_territory_leaves()) to buyer territory codes. `part` marks a leaf
+ * that is only a piece of the code: Taiwan alone being licensed does not make Greater China
+ * held, but it does mean Greater China cannot be called open.
+ */
+const LEAF_CODES: Record<string, { code: string; part?: boolean }[]> = {
+  japan: [{ code: 'JP' }], south_korea: [{ code: 'KR' }], india: [{ code: 'IN' }], australia_nz: [{ code: 'ANZ' }],
+  us: [{ code: 'US' }], canada: [{ code: 'CA' }],
+  china: [{ code: 'CN' }], hong_kong_macau: [{ code: 'CN', part: true }], taiwan: [{ code: 'CN', part: true }],
+  asean: [{ code: 'SEA' }, { code: 'TH' }],
+  eu: [{ code: 'EU' }, { code: 'IBERIA' }], uk: [{ code: 'EU', part: true }], switzerland: [{ code: 'EU', part: true }], europe_other: [{ code: 'EU', part: true }],
+  gcc: [{ code: 'MENA' }], mena: [{ code: 'MENA' }], turkey: [{ code: 'MENA', part: true }],
+  latam: [{ code: 'LATAM' }], brazil: [{ code: 'LATAM', part: true }], mexico: [{ code: 'LATAM', part: true }],
+};
+const HELD_STATUSES = new Set(['licensed_out', 'optioned', 'co_development', 'acquired']);
+
+/** Entry territory meaning "a deal exists but its territories are not stated". */
+export const ANY_TERRITORY = '*';
+
+/** One ledger row (program x territory, migration 219) to buyer-territory entries. Exported for tests. */
 export function ledgerEntriesFromRow(row: Record<string, unknown>): LedgerEntry[] {
-  const url = typeof row.evidence_url === 'string' ? row.evidence_url : typeof row.source_url === 'string' ? row.source_url : null;
-  const entries: LedgerEntry[] = [];
-  const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  for (const t of arr(row.open_territories)) entries.push({ territory: t.toUpperCase(), state: 'open', holder: null, url });
-  for (const t of arr(row.held_territories)) entries.push({ territory: t.toUpperCase(), state: 'held', holder: typeof row.holder === 'string' ? row.holder : null, url });
-  if (typeof row.territory === 'string') {
-    const raw = String(row.status ?? row.state ?? row.rights_status ?? '').toLowerCase();
-    const state: LedgerEntry['state'] = /open|available/.test(raw) ? 'open' : /held|licensed|partnered|granted/.test(raw) ? 'held' : 'unknown';
-    const holder = typeof row.holder_name === 'string' ? row.holder_name : typeof row.holder === 'string' ? row.holder : null;
-    entries.push({ territory: row.territory.toUpperCase(), state, holder, url });
-  }
-  return entries;
+  const status = String(row.status ?? '');
+  const holder = typeof row.holder_name === 'string' ? row.holder_name : null;
+  const url = typeof row.source_url === 'string' ? row.source_url : null;
+  const held = HELD_STATUSES.has(status);
+  if (row.territory === 'unknown_scope') return held ? [{ territory: ANY_TERRITORY, state: 'unknown', holder, url }] : [];
+  return (LEAF_CODES[String(row.territory)] ?? []).map(({ code, part }) => ({
+    territory: code,
+    // Rights returned to the owner reopen a territory only when the row covers all of it.
+    state: held && !part ? 'held' : status === 'retained_by_owner' && !part ? 'open' : 'unknown',
+    holder,
+    url,
+  }));
 }
 
 // ── Linked deals ───────────────────────────────────────────────────────────────
@@ -195,7 +212,7 @@ export async function loadReadiness(db: Db, assets: ReadinessAsset[], buyerTerri
 
   for (const part of chunks(companyIds)) {
     const [co, fin, ev, dl] = await Promise.all([
-      db.from('companies').select('id, company_type, total_annual_revenue, headquarters_region, hq_region').in('id', part),
+      db.from('companies').select('id, name, company_type, total_annual_revenue, headquarters_region, hq_region').in('id', part),
       db.from('company_financials')
         .select('company_id, fiscal_period_end, runway_months, going_concern, atm_or_shelf_filed, total_liquidity, source_url, filed_at')
         .in('company_id', part).order('fiscal_period_end', { ascending: false }),
@@ -260,6 +277,7 @@ export async function loadReadiness(db: Db, assets: ReadinessAsset[], buyerTerri
   for (const a of assets) {
     const co = a.company_id ? companies.get(a.company_id) : undefined;
     out.set(a.id, computeQuickDealReadiness({
+      company_name: (co?.name as string) ?? null,
       phase: a.phase,
       owner_type: a.owner_type,
       company_type: (co?.company_type as string) ?? null,

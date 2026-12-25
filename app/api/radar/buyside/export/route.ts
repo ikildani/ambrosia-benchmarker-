@@ -18,6 +18,7 @@ import { activeTeamId } from '@/app/api/radar/_lib/team';
 import { criteriaLines, requireAdminUser } from '@/app/api/radar/_lib/buyside';
 import { renderPDFBuffer } from '@/lib/report/server-renderer';
 import { loadBuyerViews } from '@/lib/radar/buyside/buyer-view-loader';
+import { documentDate } from '@/lib/radar/buyside/buyer-view';
 import { bannedPhrasesIn, renderAssetBriefHtml, renderShortlistHtml } from '@/lib/radar/buyside/buyer-html';
 import { fetchCurrentVerifications } from '@/lib/radar/buyside/loader';
 import { exportableItems, DEFAULT_PROFILE, type BuyerProfile, type ItemStatus } from '@/lib/radar/buyside/shortlist';
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const format = p.get('format') === 'html' ? 'html' : 'pdf';
   const anonymize = p.get('anonymize') === '1';
-  const asOf = new Date().toISOString().slice(0, 10);
+  const asOf = documentDate();
   const supabase = createServiceClient();
 
   try {
