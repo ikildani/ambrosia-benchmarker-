@@ -16,8 +16,9 @@ import type { ClinicalAssetRow, PartnershipEvidence } from '@/lib/radar/types';
 import { buildScoreBreakdown, deltaOverDays, type SignalEvidenceRow, type SnapshotLike } from './score-breakdown';
 import type {
   AcquirerRow, AssetBrief, AssetOwner, CatalystRow, CompRow, DrugIdentity, IntelRow,
-  LinkedDealRow, PredictedTerms, ThesisRow, TrendPoint, TrialRow,
+  LinkedDealRow, PredictedTerms, TerritoryRightsPanel, TerritoryRightsRow, ThesisRow, TrendPoint, TrialRow,
 } from './types';
+import { CLOSED_STATUSES, UNKNOWN_SCOPE } from '@/lib/radar/territory-rights';
 
 const TRIALS_LIMIT = 200;
 const SNAPSHOT_DAYS = 90;
@@ -150,6 +151,33 @@ function catalystsFromTrials(trials: TrialRow[], now: Date): CatalystRow[] {
   return out;
 }
 
+/** Ledger rows -> panel data. Confidence follows the ledger; the asset columns are the fallback. */
+export function territoryRightsPanel(
+  res: { data: unknown; error: unknown },
+  asset: Pick<ClinicalAssetRow, 'rights_confidence' | 'rights_as_of'>,
+): TerritoryRightsPanel {
+  if (res.error || !Array.isArray(res.data)) return { loaded: false, rows: [], confidence: 'no_deal_found', as_of: null };
+  const rows: TerritoryRightsRow[] = (res.data as Row[]).map(r => ({
+    territory: String(r.territory),
+    status: String(r.status),
+    holder_name: (r.holder_name as string | null) ?? null,
+    holder_company_id: (r.holder_company_id as string | null) ?? null,
+    deal_id: String(r.deal_id),
+    deal_type: (r.deal_type as string | null) ?? null,
+    announced_date: (r.announced_date as string | null) ?? null,
+    verification_status: (r.verification_status as string | null) ?? null,
+    source_url: (r.source_url as string | null) ?? null,
+    scope_source: (r.scope_source as string | null) ?? null,
+    as_of: String(r.as_of),
+  }));
+  const closed = new Set<string>(CLOSED_STATUSES);
+  const confidence: TerritoryRightsPanel['confidence'] = rows.length === 0
+    ? 'no_deal_found'
+    : rows.some(r => r.territory === UNKNOWN_SCOPE && closed.has(r.status)) ? 'unknown_scope' : 'deal_evidence';
+  const latest = rows.reduce<string | null>((m, r) => (!m || r.as_of > m ? r.as_of : m), null);
+  return { loaded: true, rows, confidence, as_of: latest ?? asset.rights_as_of ?? null };
+}
+
 export async function loadAssetBrief(supabase: SupabaseClient, assetId: string, now = new Date()): Promise<AssetBrief | null> {
   const { data: assetRaw, error } = await supabase
     .from('clinical_assets')
@@ -166,7 +194,7 @@ export async function loadAssetBrief(supabase: SupabaseClient, assetId: string, 
 
   const [
     companyRes, drugRes, snapshotsRes, signalsRes, thesisRes, compsRes, trialsRes,
-    catalystsRes, intelRes, oppsRes, linkedRes,
+    catalystsRes, intelRes, oppsRes, linkedRes, rightsRes,
   ] = await Promise.all([
     asset.company_id
       ? supabase.from('companies').select('id, name, owner_type, headquarters_country, headquarters_region, website_url').eq('id', asset.company_id).maybeSingle()
@@ -219,6 +247,14 @@ export async function loadAssetBrief(supabase: SupabaseClient, assetId: string, 
       ? supabase.from('deals')
           .select('id, licensor_name, licensee_name, upfront_usd, total_deal_value_usd, territory, announced_date, deal_status, source_url')
           .in('id', dealIds.slice(0, 10))
+      : Promise.resolve({ data: [] as Row[], error: null }),
+    // Migration 219 ledger. A missing relation is a soft failure (panel says the ledger is unavailable).
+    asset.program_key
+      ? supabase.from('radar_program_territory_rights')
+          .select('territory, status, holder_name, holder_company_id, deal_id, deal_type, announced_date, verification_status, source_url, scope_source, as_of')
+          .eq('program_key', asset.program_key)
+          .limit(100)
+          .then(r => r, () => ({ data: null, error: { message: 'radar_program_territory_rights unavailable' } }))
       : Promise.resolve({ data: [] as Row[], error: null }),
   ]);
 
@@ -372,6 +408,8 @@ export async function loadAssetBrief(supabase: SupabaseClient, assetId: string, 
 
   const evidence: PartnershipEvidence[] = Array.isArray(asset.partnership_evidence) ? asset.partnership_evidence : [];
 
+  const territory_rights = territoryRightsPanel(rightsRes as { data: unknown; error: unknown }, asset);
+
   return {
     asset: { ...asset, owner_type: owner.owner_type as ClinicalAssetRow['owner_type'] },
     owner,
@@ -394,6 +432,7 @@ export async function loadAssetBrief(supabase: SupabaseClient, assetId: string, 
     intel,
     acquirers,
     linked_deals: linked,
+    territory_rights,
     freshness: {
       last_update_date: asset.last_update_date,
       last_scored_at: asset.last_scored_at,

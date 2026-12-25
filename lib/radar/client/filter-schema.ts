@@ -23,6 +23,7 @@ import {
   type VocabOption,
 } from '@/lib/radar/vocab';
 import type { OwnerType } from '@/lib/radar/types';
+import { TERRITORY_LEAVES, TERRITORY_LABELS } from '@/lib/radar/territory-rights';
 
 // ── Extra vocabularies ────────────────────────────────────────────────────
 
@@ -65,6 +66,28 @@ export const RADAR_RIGHTS_OPTIONS: VocabOption[] = [
   { value: 'unconfirmed', label: 'Split unconfirmed', longLabel: 'Partnered in part, territories not confirmed' },
 ];
 
+/**
+ * "Rights open in" (clinical_assets.rights_blocked_territories, migration 219):
+ * keeps programs where no licensee, optionee, co-developer or acquirer holds at
+ * least one of the picked territories. Programs with no deal on file pass too
+ * (no deal found, which is not the same as confirmed available).
+ */
+export const RADAR_OPEN_IN_OPTIONS: VocabOption[] = TERRITORY_LEAVES.map(t => ({
+  value: t,
+  label: TERRITORY_LABELS[t].label,
+  longLabel: TERRITORY_LABELS[t].longLabel,
+}));
+
+/**
+ * PostgREST `or` expression for the "Rights open in" filter: the program has no
+ * deal on file (blocked IS NULL), or at least one picked territory is not
+ * blocked (NOT blocked @> picked). Pass values through cleanFacetValues first;
+ * they are whitelisted leaf slugs and need no quoting.
+ */
+export function openInFilter(territories: readonly string[]): string {
+  return `rights_blocked_territories.is.null,rights_blocked_territories.not.cs.{${territories.join(',')}}`;
+}
+
 /** Licensing intent score bands; values must match radar_score_band() in migration 117. */
 export const RADAR_SCORE_BAND_OPTIONS: VocabOption[] = [
   { value: '80+', label: '80 and above' },
@@ -100,6 +123,7 @@ export const MULTI_FACET_KEYS = [
   'target',
   'company',
   'rights',
+  'open_in',
   'score_band',
 ] as const;
 export type MultiFacetKey = (typeof MULTI_FACET_KEYS)[number];
@@ -125,6 +149,8 @@ export interface RadarFilterState {
   company: string[];
   /** rights_available atoms (RADAR_RIGHTS_OPTIONS). */
   rights: string[];
+  /** Leaf territories that must be open (RADAR_OPEN_IN_OPTIONS); any one is enough. */
+  open_in: string[];
   score_band: string[];
   phase_min: string | null;
   phase_max: string | null;
@@ -149,6 +175,7 @@ export const EMPTY_FILTERS: RadarFilterState = {
   target: [],
   company: [],
   rights: [],
+  open_in: [],
   score_band: [],
   phase_min: null,
   phase_max: null,
@@ -296,6 +323,7 @@ const FACET_VOCAB: Partial<Record<MultiFacetKey, VocabOption[]>> = {
   trial_status: RADAR_TRIAL_STATUS_OPTIONS,
   score_band: RADAR_SCORE_BAND_OPTIONS,
   rights: RADAR_RIGHTS_OPTIONS,
+  open_in: RADAR_OPEN_IN_OPTIONS,
 };
 
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -450,6 +478,7 @@ const URL_KEYS: Record<MultiFacetKey, string> = {
   target: 'tgt',
   company: 'co',
   rights: 'rt',
+  open_in: 'oi',
   score_band: 'sb',
 };
 

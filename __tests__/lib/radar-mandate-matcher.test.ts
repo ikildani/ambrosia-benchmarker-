@@ -3,7 +3,7 @@
  * (migration 127) instead of living forever.
  */
 
-import { staleReason } from '@/lib/radar/mandate-matcher';
+import { staleReason, matchAssetToMandate } from '@/lib/radar/mandate-matcher';
 
 type Mandate = Parameters<typeof staleReason>[1];
 type Asset = NonNullable<Parameters<typeof staleReason>[0]>;
@@ -52,5 +52,35 @@ describe('staleReason', () => {
   it('asset moved out of the mandate filters (phase, TA)', () => {
     expect(staleReason(asset({ phase: 'phase_4' }), mandate())).toBe('filter_mismatch');
     expect(staleReason(asset({ therapeutic_area: 'neurology' }), mandate())).toBe('filter_mismatch');
+  });
+});
+
+describe('territory rights (migration 219)', () => {
+  it('a mandate territory held by a licensee no longer matches', () => {
+    const m = mandate({ rights_open_in: ['japan'] });
+    expect(matchAssetToMandate(asset({ rights_blocked_territories: ['japan', 'china'], rights_confidence: 'deal_evidence' }), m).matches).toBe(false);
+    expect(staleReason(asset({ rights_blocked_territories: ['japan'], rights_confidence: 'deal_evidence' }), m)).toBe('filter_mismatch');
+  });
+
+  it('an open territory matches and says why', () => {
+    const r = matchAssetToMandate(asset({ rights_blocked_territories: ['china', 'hong_kong_macau', 'taiwan'], rights_confidence: 'deal_evidence' }), mandate({ rights_open_in: ['japan', 'china'] }));
+    expect(r.matches).toBe(true);
+    expect(r.reasons).toContain('Rights open in Japan (no holder in deals on file)');
+  });
+
+  it('no deal found still matches, labeled as such', () => {
+    const r = matchAssetToMandate(asset({ rights_blocked_territories: null, rights_confidence: null }), mandate({ rights_open_in: ['south_korea'] }));
+    expect(r.matches).toBe(true);
+    expect(r.reasons).toContain('Rights in South Korea: no deal found');
+  });
+
+  it('legacy rights atoms that name a territory are checked against the ledger too', () => {
+    const m = mandate({ rights_available: ['japan'] });
+    expect(matchAssetToMandate(asset({ rights_available: ['japan', 'row'], rights_blocked_territories: ['japan'], rights_confidence: 'deal_evidence' }), m).matches).toBe(false);
+    expect(matchAssetToMandate(asset({ rights_available: ['japan', 'row'], rights_blocked_territories: ['us'], rights_confidence: 'deal_evidence' }), m).matches).toBe(true);
+  });
+
+  it('mandates without a territory behave as before', () => {
+    expect(matchAssetToMandate(asset({ rights_blocked_territories: ['japan'], rights_confidence: 'unknown_scope' }), mandate()).matches).toBe(true);
   });
 });

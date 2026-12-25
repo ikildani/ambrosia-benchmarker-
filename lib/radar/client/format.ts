@@ -41,6 +41,7 @@ export const FACET_TITLES: Record<keyof Omit<RadarFilterState, 'q' | 'phase_min'
   target: 'Target',
   company: 'Company',
   rights: 'Rights available',
+  open_in: 'Rights open in',
   partnership: 'Partnership',
   ownership: 'Ownership',
   owner_type: 'Owner type',

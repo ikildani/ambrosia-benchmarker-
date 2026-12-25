@@ -37,6 +37,7 @@ export const viewFiltersInputSchema = z
     target: stringList.optional(),
     company: stringList.optional(),
     rights: stringList.optional(),
+    open_in: stringList.optional(),
     score_band: stringList.optional(),
     phase_min: z.string().max(40).nullable().optional(),
     phase_max: z.string().max(40).nullable().optional(),

@@ -4,6 +4,7 @@ import { radarLabel } from '@/lib/radar/vocab';
 import { MULTI_FACET_KEYS, countActiveFilters, type RadarFilterState } from '@/lib/radar/client/filter-schema';
 import { FACET_TITLES, ownerTypeLabel, trialStatusLabel } from '@/lib/radar/client/format';
 import type { RadarAction } from '@/lib/radar/client/use-radar-state';
+import { territoryLabel } from '@/lib/radar/territory-rights';
 import { Chip, BTN_GHOST } from './ui';
 
 function valueLabel(key: keyof RadarFilterState, value: string): string {
@@ -18,6 +19,8 @@ function valueLabel(key: keyof RadarFilterState, value: string): string {
       return value;
     case 'score_band':
       return `Score ${value}`;
+    case 'open_in':
+      return `Open in ${territoryLabel(value)}`;
     default:
       return radarLabel(value);
   }

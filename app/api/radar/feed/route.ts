@@ -33,6 +33,7 @@ import {
   FEED_MAX_PAGE_SIZE,
   isUuidLike,
   RADAR_SCORE_BAND_OPTIONS,
+  openInFilter,
   type RadarFilterState,
   type SortKey,
   type SortDir,
@@ -125,6 +126,7 @@ function applyFilters(query: Builder, f: RadarFilterState): Builder {
   if (f.target.length) q = q.in('target', f.target);
   if (f.company.length) q = q.in('company_name', f.company);
   if (f.rights.length) q = q.overlaps('rights_available', f.rights);
+  if (f.open_in.length) q = q.or(openInFilter(f.open_in));
   if (f.owner_type.length) q = q.in('owner_type', f.owner_type);
   if (f.ownership.length) q = q.in('ownership_status', f.ownership);
   const phases = resolvePhaseList(f);
