@@ -13,6 +13,7 @@ import {
   RADAR_REGION_OPTIONS,
   RADAR_COUNTRY_OPTIONS,
 } from '@/lib/radar/vocab';
+import { TERRITORY_LEAVES } from '@/lib/radar/territory-rights';
 
 const vocabEnum = (opts: { value: string }[]) =>
   z.enum(opts.map(o => o.value) as [string, ...string[]]);
@@ -34,6 +35,7 @@ export const mandateFieldsSchema = z.object({
   countries: z.array(vocabEnum(RADAR_COUNTRY_OPTIONS)).max(50),
   regions: z.array(vocabEnum(RADAR_REGION_OPTIONS)).max(20),
   rights_available: z.array(z.enum(['global', 'us', 'eu', 'japan', 'china', 'row', 'unconfirmed'])).max(7),
+  rights_open_in: z.array(z.enum(TERRITORY_LEAVES)).max(TERRITORY_LEAVES.length),
   owner_types: z.array(z.enum(['industry', 'academic', 'hospital', 'government', 'network', 'other', 'unknown'])).max(7),
   partnership_statuses: z.array(vocabEnum(RADAR_PARTNERSHIP_OPTIONS)).max(4),
   min_licensing_intent: z.coerce.number().min(0).max(100),

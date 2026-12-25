@@ -139,6 +139,8 @@ export interface RadarMandate {
   countries: string[];
   regions: string[];
   rights_available?: string[];
+  /** Leaf territories that must be open (migration 219). */
+  rights_open_in?: string[];
   owner_types?: string[];
   partnership_statuses: string[];
   min_licensing_intent: number;

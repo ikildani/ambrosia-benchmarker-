@@ -210,6 +210,30 @@ export interface Freshness {
   drug_resolved_at: string | null;
 }
 
+/** One row of radar_program_territory_rights (migration 219). */
+export interface TerritoryRightsRow {
+  territory: string;
+  status: string;
+  holder_name: string | null;
+  holder_company_id: string | null;
+  deal_id: string;
+  deal_type: string | null;
+  announced_date: string | null;
+  verification_status: string | null;
+  source_url: string | null;
+  scope_source: string | null;
+  as_of: string;
+}
+
+export interface TerritoryRightsPanel {
+  /** False when the ledger could not be read (table missing or query failed). */
+  loaded: boolean;
+  rows: TerritoryRightsRow[];
+  confidence: 'deal_evidence' | 'no_deal_found' | 'unknown_scope';
+  /** Latest ledger change for this program, or the asset's rights_as_of. */
+  as_of: string | null;
+}
+
 export interface AssetBrief {
   asset: ClinicalAssetRow;
   owner: AssetOwner;
@@ -233,6 +257,7 @@ export interface AssetBrief {
   intel: IntelRow[];
   acquirers: AcquirerRow[];
   linked_deals: LinkedDealRow[];
+  territory_rights: TerritoryRightsPanel;
   freshness: Freshness;
   generated_at: string;
 }

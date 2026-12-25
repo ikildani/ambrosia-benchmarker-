@@ -14,6 +14,7 @@ import { modalitiesMatch, phaseKey } from '@/lib/comparables/match-normalize';
 import { phaseRank as sharedPhaseRank } from '@/lib/comparable-scoring';
 import { radarPhaseToDb } from './deal-thesis';
 import { logRadarRun, deriveRunStatus } from './run-log';
+import { mandateTerritories, openWanted, territoryLabel } from './territory-rights';
 
 // ═══════════════════════════════════════════════════════════════════════
 // TYPES
@@ -32,6 +33,8 @@ interface Mandate {
   rights_available?: string[] | null;
   /** Migration 154; empty = industry only. */
   owner_types?: string[] | null;
+  /** Migration 219: leaf territories that must be open; undefined on older rows. */
+  rights_open_in?: string[] | null;
   partnership_statuses: string[];
   min_licensing_intent: number;
   min_deal_readiness: number;
@@ -57,6 +60,9 @@ interface Asset {
   /** Migration 154; undefined on older payloads. */
   rights_available?: string[] | null;
   owner_type?: string | null;
+  /** Migration 219: territories held by a licensee / optionee / co-developer / acquirer. NULL = no deal found. */
+  rights_blocked_territories?: string[] | null;
+  rights_confidence?: string | null;
 }
 
 export type StaleReason = 'partnered' | 'score_below_min' | 'ownership_excluded' | 'filter_mismatch' | 'asset_removed';
@@ -105,7 +111,7 @@ const norm = (s: string | null | undefined) => (s || '').toLowerCase().trim();
 // MATCHING LOGIC
 // ═══════════════════════════════════════════════════════════════════════
 
-function matchAssetToMandate(asset: Asset, mandate: Mandate): { matches: boolean; reasons: string[] } {
+export function matchAssetToMandate(asset: Asset, mandate: Mandate): { matches: boolean; reasons: string[] } {
   const reasons: string[] = [];
 
   // TA filter
@@ -169,6 +175,17 @@ function matchAssetToMandate(asset: Asset, mandate: Mandate): { matches: boolean
     reasons.push(`Rights: ${hit.join(', ')}`);
   }
 
+  // Territory (migration 219): a territory the mandate needs must not be held by a
+  // licensee, optionee, co-developer or acquirer. Programs with no deal on file pass,
+  // labeled as such: no deal found is not confirmed availability.
+  const wantTerritories = mandateTerritories(mandate);
+  if (wantTerritories.length > 0) {
+    const open = openWanted(wantTerritories, asset.rights_blocked_territories);
+    if (open.length === 0) return { matches: false, reasons: [] };
+    const names = open.map(territoryLabel).join(', ');
+    reasons.push(asset.rights_confidence ? `Rights open in ${names} (no holder in deals on file)` : `Rights in ${names}: no deal found`);
+  }
+
   // Partnership status
   if (mandate.partnership_statuses.length > 0) {
     if (!mandate.partnership_statuses.includes(asset.partnership_status)) {
@@ -204,7 +221,7 @@ function computeMatchScore(asset: Asset, reasons: string[]): number {
 // ═══════════════════════════════════════════════════════════════════════
 
 const MAX_RUNTIME_MS = 240_000;
-const ASSET_SELECT = 'id, therapeutic_area, modality, phase, originator_country, originator_region, partnership_status, licensing_intent_score, deal_readiness_score, confidence_score, ownership_status, rights_available, owner_type';
+const ASSET_SELECT = 'id, therapeutic_area, modality, phase, originator_country, originator_region, partnership_status, licensing_intent_score, deal_readiness_score, confidence_score, ownership_status, rights_available, owner_type, rights_blocked_territories, rights_confidence';
 /** Standing matches per mandate that the re-evaluation will look at (paged; PostgREST caps unranged reads at 1,000). */
 const EXISTING_MATCH_CAP = 5000;
 const EXISTING_MATCH_PAGE = 1000;
@@ -276,7 +293,7 @@ export async function runMandateMatching(supabase: SupabaseClient): Promise<Matc
   // Fetch all active mandates
   const { data: mandates, error: mandateError } = await supabase
     .from('radar_user_mandates')
-    .select('id, user_id, therapeutic_areas, modalities, phase_min, phase_max, countries, regions, rights_available, owner_types, partnership_statuses, min_licensing_intent, min_deal_readiness, min_confidence, match_count, created_at, updated_at')
+    .select('id, user_id, therapeutic_areas, modalities, phase_min, phase_max, countries, regions, rights_available, rights_open_in, owner_types, partnership_statuses, min_licensing_intent, min_deal_readiness, min_confidence, match_count, created_at, updated_at')
     .eq('is_active', true);
 
   if (mandateError) return fail(mandateError.message);

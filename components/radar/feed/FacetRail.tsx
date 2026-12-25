@@ -18,13 +18,14 @@ import type { FacetBucket, FacetsResponse } from '@/lib/radar/client/api-types';
 import { FACET_TITLES, fmtInt, ownerTypeLabel, trialStatusLabel } from '@/lib/radar/client/format';
 import type { LoadStatus } from '@/lib/radar/client/hooks';
 import { usePrefersReducedMotion } from '@/lib/radar/client/hooks';
+import { territoryLabel } from '@/lib/radar/territory-rights';
 import { StageTrack } from './MandateForm';
 import { BTN_GHOST, FOCUS_RING, Skeleton, cn } from './ui';
 
 const GROUPS: Array<{ title: string; keys: MultiFacetKey[] }> = [
   { title: 'Science', keys: ['ta', 'indication', 'modality', 'target'] },
   { title: 'Geography', keys: ['region', 'country'] },
-  { title: 'Deal', keys: ['rights', 'partnership', 'ownership', 'owner_type'] },
+  { title: 'Deal', keys: ['open_in', 'rights', 'partnership', 'ownership', 'owner_type'] },
   { title: 'Signal', keys: ['trial_status'] },
   { title: 'Companies', keys: ['company'] },
 ];
@@ -57,12 +58,20 @@ function labelFor(key: MultiFacetKey, value: string): string {
     case 'company': return value;
     case 'score_band': return value;
     case 'rights': return RIGHTS_LABELS[value] ?? value;
+    case 'open_in': return territoryLabel(value);
     case 'country': return facetOptions('country')?.find(o => o.value === value)?.label ?? value;
     default: return radarLabel(value);
   }
 }
 
+/** Facets without live counts (radar_facet_counts does not compute them): every option is listed, no count shown. */
+const UNCOUNTED_FACETS = new Set<MultiFacetKey>(['open_in']);
+
 function orderedBuckets(key: MultiFacetKey, buckets: FacetBucket[] | undefined, selected: string[]): FacetBucket[] {
+  if (UNCOUNTED_FACETS.has(key)) {
+    const list = (facetOptions(key) ?? []).map(o => ({ value: o.value, count: 0 }));
+    return list.sort((a, b) => Number(selected.includes(b.value)) - Number(selected.includes(a.value)));
+  }
   const byValue = new Map((buckets ?? []).map(b => [b.value, b]));
   const vocab = facetOptions(key);
   const list: FacetBucket[] = [];
@@ -136,6 +145,9 @@ export function FacetRail(props: FacetRailProps) {
                   <p className="py-1 text-[12px] text-neutral-500">Nothing in the current set</p>
                 ) : (
                   <BucketList facetKey={key} buckets={buckets} selected={selected} onToggle={onToggle} />
+                )}
+                {key === 'open_in' && (
+                  <p className="mt-1.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">No licensee, optionee or acquirer on file for at least one picked territory. Programs with no deal found are included: no deal found is not the same as confirmed available.</p>
                 )}
                 {key === 'rights' && (
                   <p className="mt-1.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">Worldwide means no partner was found. Split unconfirmed means partnered in part, territories not yet known.</p>
@@ -224,6 +236,7 @@ function BucketList({ facetKey, buckets, selected, onToggle }: { facetKey: Multi
   const shown = expanded || query ? filtered : filtered.slice(0, COLLAPSED_ROWS);
   const hidden = filtered.length - shown.length;
   const max = Math.max(1, ...buckets.map(b => b.count));
+  const uncounted = UNCOUNTED_FACETS.has(facetKey);
 
   return (
     <div>
@@ -254,12 +267,12 @@ function BucketList({ facetKey, buckets, selected, onToggle }: { facetKey: Multi
                 className={cn('group relative flex w-full items-center gap-2 overflow-hidden rounded-md px-1.5 py-1 text-left', checked ? 'bg-teal-50 dark:bg-teal-500/10' : 'hover:bg-neutral-100 dark:hover:bg-neutral-800/60', FOCUS_RING)}
                 title={label}
               >
-                <span aria-hidden className={cn('absolute inset-y-1 left-0 rounded-r', checked ? 'bg-teal-500/15' : 'bg-neutral-400/10 dark:bg-white/[0.05]')} style={{ width: `${Math.max(2, Math.round((b.count / max) * 100))}%` }} />
+                {!uncounted && <span aria-hidden className={cn('absolute inset-y-1 left-0 rounded-r', checked ? 'bg-teal-500/15' : 'bg-neutral-400/10 dark:bg-white/[0.05]')} style={{ width: `${Math.max(2, Math.round((b.count / max) * 100))}%` }} />}
                 <span className={cn('relative flex h-4 w-4 shrink-0 items-center justify-center rounded border', checked ? 'border-teal-600 bg-teal-600 text-white' : 'border-neutral-300 bg-white dark:border-neutral-600 dark:bg-neutral-900')}>
                   {checked && <CheckIcon className="h-3 w-3" aria-hidden />}
                 </span>
                 <span className={cn('relative flex-1 truncate text-[13px]', checked ? 'font-semibold text-neutral-900 dark:text-neutral-100' : 'text-neutral-700 dark:text-neutral-300')}>{label}</span>
-                <span className="relative text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">{fmtInt(b.count)}</span>
+                {!uncounted && <span className="relative text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">{fmtInt(b.count)}</span>}
               </button>
             </li>
           );

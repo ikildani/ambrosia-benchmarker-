@@ -13,6 +13,7 @@ import type { AssetBrief, BriefViewer } from './types';
 import { AssetHeader } from './AssetHeader';
 import { ScoreWaterfall } from './ScoreWaterfall';
 import { PredictedTerms } from './PredictedTerms';
+import { RightsByTerritory } from './RightsByTerritory';
 import { TrialsTable } from './TrialsTable';
 import { Landscape } from './Landscape';
 import { AnalystBrief } from './AnalystBrief';
@@ -22,7 +23,7 @@ import { AssetNotes } from '@/components/radar/team/AssetNotes';
 import { ActivityFeed } from '@/components/radar/team/ActivityFeed';
 
 const TABS = [
-  { key: 'overview', label: 'Overview', sections: ['intent', 'terms'] },
+  { key: 'overview', label: 'Overview', sections: ['intent', 'terms', 'rights'] },
   { key: 'trials', label: 'Trials', sections: ['trials'] },
   { key: 'landscape', label: 'Landscape', sections: ['landscape', 'acquirers'] },
   { key: 'brief', label: 'Analyst brief', sections: ['brief'] },
@@ -113,6 +114,7 @@ export function AssetBriefPage({ brief, viewer }: { brief: AssetBrief; viewer: B
                 <TabPanel className="space-y-6 focus:outline-none" unmount={false}>
                   <ScoreWaterfall score={brief.score} trend={brief.trend} />
                   <PredictedTerms terms={brief.terms} asset={brief.asset} />
+                  <RightsByTerritory rights={brief.territory_rights} />
                 </TabPanel>
                 <TabPanel className="space-y-6 focus:outline-none" unmount={false}>
                   <TrialsTable

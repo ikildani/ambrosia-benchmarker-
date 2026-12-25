@@ -91,6 +91,8 @@ export async function POST(request: NextRequest) {
     countries: input.countries || [],
     regions: input.regions || [],
     rights_available: input.rights_available || [],
+    // Only sent when set, so mandate creation keeps working until migration 219 is applied.
+    ...(input.rights_open_in?.length ? { rights_open_in: input.rights_open_in } : {}),
     owner_types: input.owner_types || [],
     partnership_statuses: input.partnership_statuses || ['unpartnered', 'partially_partnered'],
     min_licensing_intent: input.min_licensing_intent || 0,

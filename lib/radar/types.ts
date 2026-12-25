@@ -96,6 +96,11 @@ export interface ClinicalAssetRow {
   territory_rights_available: string[] | null;
   /** Honest availability atoms (migration 154): global | us | eu | japan | china | row | unconfirmed. */
   rights_available?: string[] | null;
+  /** Migration 219 (rights by territory). NULL = no deal found for the program. */
+  rights_open_territories?: string[] | null;
+  rights_blocked_territories?: string[] | null;
+  rights_confidence?: 'deal_evidence' | 'unknown_scope' | null;
+  rights_as_of?: string | null;
   /** Migration 156: company x drug program this row belongs to, and counts across its rows. */
   program_key?: string | null;
   program_assets?: number | null;
