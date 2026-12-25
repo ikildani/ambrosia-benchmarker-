@@ -1,4 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { appendVerificationNote } from './deal-verifier';
 import Anthropic from '@anthropic-ai/sdk';
 import { withSpendGuard } from '@/lib/ai/spend-guard';
 import { reclassifyOtherDeals } from '@/lib/cron-utils';
@@ -343,6 +344,25 @@ export async function autoRejectLowConfidenceDeals(
   return result;
 }
 
+/**
+ * Dec 24 2026: a drift outlier is flagged only when nothing already settles its value. A large deal is
+ * an outlier by nature; one verified against its own filing or issuer release is not an error, and a
+ * rejected or retired-duplicate row is off every surface. The old filter could flag any of them, which
+ * re-opened settled rows and overwrote their notes; 27 rows flagged this way were still flagged on
+ * Dec 24 2026. Pure; unit-tested.
+ */
+export function driftFlagEligible(d: {
+  verification_status?: string | null; duplicate_of?: string | null; source_filing_id?: string | null;
+  press_release_url?: string | null; source_url?: string | null; source_type?: string | null;
+}): boolean {
+  if (d.duplicate_of) return false;
+  if (d.verification_status === 'rejected' || d.verification_status === 'flagged') return false;
+  const primary = !!(d.source_filing_id || d.press_release_url
+    || (d.source_url && ['sec_8k', 'sec_6k', 'sec_10k', 'sec_10q', 'hkex', 'tdnet', 'asx', 'cninfo', 'mfn', 'dart', 'press_release'].includes(d.source_type ?? '')));
+  if (d.verification_status === 'verified' && primary) return false;
+  return true;
+}
+
 export async function investigateDriftCause(
   supabase: SupabaseClient,
   ta: string,
@@ -353,7 +373,7 @@ export async function investigateDriftCause(
 
   const { data: recentDeals } = await supabase
     .from('deals')
-    .select('id, licensor_name, licensee_name, total_deal_value_usd, upfront_usd, created_at')
+    .select('id, licensor_name, licensee_name, total_deal_value_usd, upfront_usd, created_at, verification_status, duplicate_of, source_filing_id, press_release_url, source_url, source_type, verification_notes')
     .eq('therapeutic_area', ta)
     .eq('is_synthetic', false)
     .gte('created_at', cutoff)
@@ -372,7 +392,7 @@ export async function investigateDriftCause(
 
   const suspects = recentDeals.filter(d => {
     const val = d.total_deal_value_usd as number;
-    return Math.abs(val - mean) > threshold * stdDev;
+    return Math.abs(val - mean) > threshold * stdDev && driftFlagEligible(d);
   });
 
   const suspectIds = suspects.map(d => d.id);
@@ -382,7 +402,9 @@ export async function investigateDriftCause(
       .from('deals')
       .update({
         verification_status: 'flagged',
-        verification_notes: `Auto-flagged: outlier causing ${ta}/${phase} distribution drift (TDV=${deal.total_deal_value_usd}, mean=${Math.round(mean)}, ${threshold}σ threshold)`,
+        // Appended, not overwritten: the row's verification history stays readable.
+        verification_notes: appendVerificationNote(deal.verification_notes as string | null,
+          `Auto-flagged: outlier causing ${ta}/${phase} distribution drift (TDV=${deal.total_deal_value_usd}, mean=${Math.round(mean)}, ${threshold}σ threshold)`),
       })
       .eq('id', deal.id);
 

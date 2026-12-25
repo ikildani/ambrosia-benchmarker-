@@ -24,6 +24,12 @@ import { companyDomainStem } from './deal-verifier';
 import { eftsSearch, hitToDocument, type EftsHit } from './edgar-fts';
 
 export const WIRE_WINDOW_DAYS = 4;
+/**
+ * Dec 24 2026: trade press dates a deal by its article, often days after the issuer's release
+ * (Zymeworks/Roche: release Oct 23, row Oct 27; Nxera/AbbVie: release Nov 4, row Nov 10). Both the
+ * wire and EDGAR searches now reach LOOKBACK_DAYS before the row's date; the forward edge is unchanged.
+ */
+export const LOOKBACK_DAYS = 7;
 const DEAL_WINDOW_DAYS = 45;
 const ISSUER_WIRE_SOURCES = ['prnewswire', 'globenewswire', 'businesswire'];
 const PRIMARY_URL_RE = /(sec\.gov|businesswire\.com|prnewswire\.com|prnewswire\.co\.uk|globenewswire\.com|newswire\.ca|accesswire\.com|hkexnews\.hk|sse\.com\.cn|szse\.cn|cninfo\.com\.cn|release\.tdnet\.info|asx\.com\.au|dart\.fss\.or\.kr)/i;
@@ -75,6 +81,18 @@ export function partyStem(name: string | null | undefined): string | null {
 const dayMs = 86_400_000;
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
+/**
+ * Dec 24 2026: 390 of the ~700 uncited flagged rows carry a placeholder date on the 1st or 15th
+ * (month- or year-precision from early pipelines: Karuna -> BMS sits at 2024-06-15, the deal was
+ * announced 2023-12-22). A -3/+10 day EDGAR window can never find their filing. For such dates the
+ * search and twin-row windows widen to APPROX_WINDOW_DAYS either side; the extraction still has to
+ * confirm same_deal and quote the document, and the corrected date comes from the document.
+ */
+export const APPROX_WINDOW_DAYS = 400;
+export function isApproximateDate(iso: string | null | undefined): boolean {
+  return !!iso && /^\d{4}-\d{2}-(01|15)$/.test(iso.slice(0, 10));
+}
+
 function mentions(text: string, stem: string | null): boolean {
   if (!stem) return false;
   return new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(text);
@@ -96,11 +114,18 @@ export function scoreWireRow(row: { headline: string | null; body_text: string |
   return score;
 }
 
-/** Prefer the press-release exhibit of a filing over the cover form. Pure; unit-tested. */
-export function rankEdgarHits(hits: EftsHit[]): string[] {
+/**
+ * Prefer the press-release exhibit of a filing over the cover form. With earliestFirst (a placeholder
+ * date, so the true date is unknown), filings of the same rank go oldest first: the first filing
+ * naming both parties is usually the announcement; later ones are milestone or amendment news.
+ * Pure; unit-tested.
+ */
+export function rankEdgarHits(hits: EftsHit[], opts: { earliestFirst?: boolean } = {}): string[] {
   const docs = hits.map(hitToDocument).filter((d): d is NonNullable<ReturnType<typeof hitToDocument>> => !!d);
   const rank = (t: string) => (/^EX-99/i.test(t) ? 0 : /^(8-K|6-K|425)/i.test(t) ? 1 : 2);
-  return [...new Map(docs.sort((x, y) => rank(x.fileType) - rank(y.fileType)).map(d => [d.url, d])).values()].map(d => d.url);
+  const order = (x: typeof docs[number], y: typeof docs[number]) =>
+    rank(x.fileType) - rank(y.fileType) || (opts.earliestFirst ? (x.filingDate || '9999').localeCompare(y.filingDate || '9999') : 0);
+  return [...new Map(docs.sort(order).map(d => [d.url, d])).values()].map(d => d.url);
 }
 
 export async function lookupPrimaryCandidates(
@@ -121,13 +146,15 @@ export async function lookupPrimaryCandidates(
   const stemA = partyStem(deal.licensor_name);
   const stemB = partyStem(deal.licensee_name);
   if (!Number.isFinite(date) || !stemA || !stemB || stemA === stemB) return out;
+  const approx = isApproximateDate(deal.announced_date);
+  const dealWindow = approx ? APPROX_WINDOW_DAYS : DEAL_WINDOW_DAYS;
 
   // 1. Issuer newswire release already stored by the feed persister.
   try {
     const { data, error } = await supabase.from('press_releases')
       .select('source_url, headline, body_text, published_at')
       .in('source', ISSUER_WIRE_SOURCES)
-      .gte('published_at', isoDay(date - WIRE_WINDOW_DAYS * dayMs))
+      .gte('published_at', isoDay(date - Math.max(WIRE_WINDOW_DAYS, LOOKBACK_DAYS) * dayMs))
       .lte('published_at', isoDay(date + (WIRE_WINDOW_DAYS + 1) * dayMs))
       .or(`headline.ilike.%${stemA}%,body_text.ilike.%${stemA}%,headline.ilike.%${stemB}%`)
       .limit(80);
@@ -146,8 +173,8 @@ export async function lookupPrimaryCandidates(
     const { data, error } = await supabase.from('deals')
       .select('id, licensor_name, licensee_name, announced_date, source_url, press_release_url')
       .neq('id', deal.id)
-      .gte('announced_date', isoDay(date - DEAL_WINDOW_DAYS * dayMs))
-      .lte('announced_date', isoDay(date + DEAL_WINDOW_DAYS * dayMs))
+      .gte('announced_date', isoDay(date - dealWindow * dayMs))
+      .lte('announced_date', isoDay(date + dealWindow * dayMs))
       .or(`licensor_name.ilike.%${stemA}%,licensee_name.ilike.%${stemA}%`)
       .limit(50);
     if (error) throw new Error(error.message);
@@ -166,13 +193,13 @@ export async function lookupPrimaryCandidates(
     try {
       const page = await eftsSearch({
         q: `"${nameA}" "${nameB}"`,
-        startdt: isoDay(date - 3 * dayMs),
-        enddt: isoDay(Math.min(Date.now(), date + 10 * dayMs)),
+        startdt: isoDay(date - (approx ? APPROX_WINDOW_DAYS : LOOKBACK_DAYS) * dayMs),
+        enddt: isoDay(Math.min(Date.now(), date + (approx ? APPROX_WINDOW_DAYS : 10) * dayMs)),
         forms: ['8-K', '6-K', '425'],
         size: 20,
       });
       if (page.parseFailed || (page.status !== 200 && page.status !== 500)) out.complete = false;
-      for (const url of rankEdgarHits(page.hits)) push(url, 'edgar');
+      for (const url of rankEdgarHits(page.hits, { earliestFirst: approx })) push(url, 'edgar');
     } catch {
       out.complete = false;
     }

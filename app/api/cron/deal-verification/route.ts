@@ -21,7 +21,7 @@ import { autoAcceptVerifiedDeals, autoRejectLowConfidenceDeals } from '@/lib/ing
 import { runCronIntelligence, getCronIntelligenceBus } from '@/lib/cron-intelligence';
 import { runOutcomePhase } from '@/lib/outcomes/cron';
 import { buildFlagResolutionSlack } from '@/lib/ingestion/flag-resolution-report';
-import { fixFlaggedDeals, verifyPendingFromPrimary, type FlagFixResult, type PrimaryVerifyResult } from '@/lib/ingestion/flag-fixer';
+import { fixFlaggedDeals, retireSettledFlags, verifyPendingFromPrimary, type FlagFixResult, type PrimaryVerifyResult, type SettledResult } from '@/lib/ingestion/flag-fixer';
 import { errorsShowPerplexityOutage, markPerplexityDown, perplexityDown } from '@/lib/ingestion/perplexity-health';
 
 export const maxDuration = 300;
@@ -198,6 +198,16 @@ export async function GET(request: NextRequest) {
       console.error('[flag-fixer] same-run fix failed:', e instanceof Error ? e.message : e);
     }
   }
+  // Dec 24 2026: settled flags (synthetic rows, duplicates of a verified cited keeper) are closed
+  // first, without a model call, so the fixer's slots go to rows that need a document.
+  let settled: SettledResult | null = null;
+  if (flagFixSlots > 0) {
+    try {
+      settled = await retireSettledFlags(supabase, { max: 100 });
+    } catch (e) {
+      console.error('[flag-fixer] settled pass failed:', e instanceof Error ? e.message : e);
+    }
+  }
   if (flagFixSlots > 0 && 270_000 - (Date.now() - passStart) > 40_000) {
     try {
       flagFix = mergeFix(flagFix, await fixFlaggedDeals(supabase, perplexityApiKey, anthropicApiKey, {
@@ -247,7 +257,7 @@ export async function GET(request: NextRequest) {
     parameters: {
       primaryVerify: primary ? { attempted: primary.attempted, verified: primary.verified, duplicates: primary.duplicates, flagged: primary.flagged, deferred: primary.deferred, noPrimary: primary.noPrimary ?? 0, lookedUp: primary.lookedUp ?? 0, fetchExhausted: primary.fetchExhausted ?? 0, fetchFailures: primary.fetchFailures ?? {}, errors: primary.errors.length } : null,
       perplexity: !perplexityKeyConfigured ? 'not_configured' : pxDown ? 'down' : perplexityMarkedDown ? `marked_down_until_${perplexityMarkedDown}` : 'up',
-      maxDeals: 50, timeBudgetMs: 250_000, sourceBackfillSlots: 15, sourceUrlsAdded: result.sourceUrlsAdded, reverified: result.reverified, regressions: result.regressions, rolesSwapped: result.rolesSwapped, dealStatus: statusResult ? { checked: statusResult.checked, updated: statusResult.updated, byStatus: statusResult.byStatus, errors: statusResult.errors.length } : null, flagFix: flagFix ? { attempted: flagFix.attempted, fixed: flagFix.fixed, duplicates: flagFix.duplicates, unresolved: flagFix.unresolved, errors: flagFix.errors.length } : null },
+      maxDeals: 50, timeBudgetMs: 250_000, sourceBackfillSlots: 15, sourceUrlsAdded: result.sourceUrlsAdded, reverified: result.reverified, regressions: result.regressions, rolesSwapped: result.rolesSwapped, dealStatus: statusResult ? { checked: statusResult.checked, updated: statusResult.updated, byStatus: statusResult.byStatus, errors: statusResult.errors.length } : null, flagFix: flagFix ? { attempted: flagFix.attempted, fixed: flagFix.fixed, duplicates: flagFix.duplicates, rejected: flagFix.rejected, unresolved: flagFix.unresolved, errors: flagFix.errors.length } : null, settledFlags: settled ? { retiredDuplicate: settled.retiredDuplicate, retiredSynthetic: settled.retiredSynthetic, errors: settled.errors.length } : null },
     notes: result.regressions > 0 ? `BACKTEST: ${result.regressions} previously verified row(s) no longer hold` : undefined,
   });
 
