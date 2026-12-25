@@ -44,6 +44,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { OWNERSHIP_EXCLUDED_IN } from '@/lib/radar/ownership';
 import { pgArrayLiteral } from '@/lib/radar/pg-array';
+import { keywordsAboutCompany } from '@/lib/radar/press-subject';
 import { createHash } from 'crypto';
 import { logRadarRun, deriveRunStatus } from '@/lib/radar/run-log';
 import type { ScoreFactorContribution, ScoreDriver, ScoreInterval } from '@/lib/radar/types';
@@ -423,6 +424,8 @@ export interface PressReleaseRow {
   body_text: string | null;
   published_at: string;
   source_url: string | null;
+  /** press_releases.source ('news' for third-party articles); used by the subject test. */
+  source?: string | null;
 }
 
 export interface ResearchRow {
@@ -1125,7 +1128,7 @@ export function detectPublicationVelocity(asset: AssetForScoring, ev: EvidenceBu
 // Sources: press_releases (strategic language), companies metadata.
 // ═══════════════════════════════════════════════════════════════════════
 
-const STRATEGIC_REVIEW_KEYWORDS = [
+export const STRATEGIC_REVIEW_KEYWORDS = [
   'strategic alternative', 'strategic option', 'strategic review',
   'exploring alternatives', 'evaluating strategic', 'considering options',
   'portfolio review', 'pipeline prioritization', 'restructuring',
@@ -1145,8 +1148,9 @@ export function detectStrategicReview(asset: AssetForScoring, ev: EvidenceBundle
 
   for (const pr of ev.company.pressReleases) {
     if (new Date(pr.published_at) < sixMonthsAgo) continue;
-    const text = `${pr.headline} ${pr.body_text || ''}`.toLowerCase();
-    const matched = STRATEGIC_REVIEW_KEYWORDS.filter(kw => text.includes(kw));
+    // Only items ABOUT this company: a roundup or an article that names it in
+    // passing must not turn someone else's restructuring into its signal.
+    const matched = keywordsAboutCompany(pr, companyData.name, STRATEGIC_REVIEW_KEYWORDS);
 
     if (matched.length >= 3) {
       score += 60;
@@ -1541,7 +1545,7 @@ async function fetchCompanyEvidence(
   // Press releases — one query for the wave (12-month window; detectors narrow it)
   const prRes = await supabase
     .from('press_releases')
-    .select('id, headline, body_text, published_at, source_url, companies_mentioned')
+    .select('id, headline, body_text, published_at, source_url, source, companies_mentioned')
     .overlaps('companies_mentioned', pgArrayLiteral(companyNames))
     .gte('published_at', twelveMonthsAgoIso)
     .order('published_at', { ascending: false })
@@ -1559,6 +1563,7 @@ async function fetchCompanyEvidence(
         seen.add(name);
         result.get(name)!.pressReleases.push({
           id: row.id, headline: row.headline, body_text: row.body_text, published_at: row.published_at, source_url: row.source_url,
+          source: (row as { source?: string | null }).source ?? null,
         });
       }
     }

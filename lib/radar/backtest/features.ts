@@ -36,6 +36,7 @@ import { escapeLikePattern, phasePrior, availabilityFactor, normalizePhase } fro
 import type { SignConstraint } from '@/lib/radar/backtest/model';
 import { buildCompetitionFeatures, COMPETITION_FEATURE_NAMES, type CompetitionFeatureName, type ProgramEntryIndex } from '@/lib/radar/backtest/competition';
 import { BUYER_DEMAND_FEATURE_NAMES } from '@/lib/radar/backtest/buyer-demand';
+import { headlineNamesCompany } from '@/lib/radar/press-subject';
 import { classifyGoingConcernSentence, corroborateGoingConcern, GOING_CONCERN_MAX_RUNWAY_MONTHS } from '@/lib/ingestion/going-concern';
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -755,7 +756,8 @@ export function buildFeatureVector(bundle: FeatureBundle, asOf: Date): FeatureVe
       if (cats.includes('licensing')) { licensing++; addEvidence('press_licensing_12m', ev); }
       if (cats.includes('executive_hire') && BD_PRESS_RE.test(pr.headline)) { bdHires++; addEvidence('bd_hire_12m', ev); }
       if (cats.includes('layoffs')) { layoffs++; addEvidence('layoffs_12m', ev); }
-      if (cats.includes('strategic_review')) { strategic++; addEvidence('strategic_review_12m', ev); }
+      // The category is per item; count it only when the headline is about this company.
+      if (cats.includes('strategic_review') && headlineNamesCompany(pr.headline, asset.company_name)) { strategic++; addEvidence('strategic_review_12m', ev); }
     }
     values.press_licensing_12m = licensing;
     if (lastRaise !== null && lastRaiseRow) {
