@@ -785,7 +785,7 @@ BEGIN
   -- 1. program <-> deal evidence.
   DROP TABLE IF EXISTS tmp_tr_pd;
   CREATE TEMP TABLE tmp_tr_pd ON COMMIT DROP AS
-  SELECT DISTINCT ON (s.program_key, s.deal_id) s.program_key, s.deal_id, s.method, s.company_id, c.name AS company_name
+  SELECT DISTINCT ON (s.program_key, s.deal_id) s.program_key, s.deal_id, s.method, coalesce(pa.company_id, s.company_id) AS company_id, c.name AS company_name
   FROM (
     SELECT l.program_key, l.deal_id, 'deal_link'::text AS method, l.company_id, 1 AS pri
     FROM public.radar_deal_program_links l
@@ -803,9 +803,12 @@ BEGIN
       AND public.radar_is_company_acquisition(d.deal_type, d.asset_name, d.licensor_name, d.licensee_name,
                                               d.licensor_id, d.licensee_id, lc.name)
   ) s
-  LEFT JOIN public.companies c ON c.id = s.company_id
+  -- The owner is the program's primary row: a program can also hold rows still under the
+  -- acquired company, and those must not make the owner look like an outside holder.
+  LEFT JOIN public.clinical_assets pa ON pa.program_key = s.program_key AND pa.program_primary
+  LEFT JOIN public.companies c ON c.id = coalesce(pa.company_id, s.company_id)
   WHERE s.deal_id IS NOT NULL
-  ORDER BY s.program_key, s.deal_id, s.pri;
+  ORDER BY s.program_key, s.deal_id, s.pri, pa.company_id, s.company_id;
   GET DIAGNOSTICS v_pairs = ROW_COUNT;
 
   -- 2. Eligible deals; their territory scope comes from the cache, re-parsed only when

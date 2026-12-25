@@ -85,6 +85,11 @@ describe('migration 219: ledger and refresh', () => {
     for (const s of stmts) expect(s).toMatch(/\bWHERE\b/);
   });
 
+  it('takes the owner from the program primary row, not from whichever row carried the deal', () => {
+    expect(refresh).toMatch(/LEFT JOIN public\.clinical_assets pa ON pa\.program_key = s\.program_key AND pa\.program_primary/);
+    expect(refresh).toMatch(/coalesce\(pa\.company_id, s\.company_id\) AS company_id/);
+  });
+
   it('writes changed rows only', () => {
     expect(refresh).toMatch(/IS DISTINCT FROM\s+\(EXCLUDED\.status/);
     expect(refresh).toMatch(/\(a\.rights_blocked_territories, a\.rights_confidence\) IS DISTINCT FROM \(s\.blocked, s\.confidence\)/);
