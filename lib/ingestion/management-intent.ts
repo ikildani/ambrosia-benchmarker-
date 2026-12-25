@@ -25,6 +25,7 @@ import { withSpendGuard } from '@/lib/ai/spend-guard';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
+import { classifyGoingConcernSentence } from '@/lib/ingestion/going-concern';
 import { readSyncCursor, writeSyncCursor } from '@/lib/radar/sync-cursor';
 import {
   fetchSubmissions,
@@ -92,6 +93,17 @@ export const IntentBatchSchema = z.object({ signals: z.array(IntentSignalSchema)
 // RUBRIC (stable; cached)
 // ═══════════════════════════════════════════════════════════════════════
 
+/**
+ * Drop going_concern_language quotes that are not a going-concern finding:
+ * hypothetical risk factors, alleviated doubt, or funding-need sentences with
+ * no "substantial doubt" at all. Runway is scored from company_financials.
+ */
+export function keepIntentSignal(row: { signal_type: string; quote?: string | null }): boolean {
+  if (row.signal_type !== 'going_concern_language') return true;
+  const cls = classifyGoingConcernSentence(row.quote ?? '');
+  return cls === 'conclusive' || cls === 'unclear';
+}
+
 export const INTENT_RUBRIC = `You classify biopharma management language for licensing intent. You receive numbered paragraphs from press releases or SEC filings (MD&A, liquidity, risk factors) of one company. Extract only statements that reveal whether the company is more or less likely to OUT-LICENSE or partner its drug assets in the next 12 months.
 
 Signal types (use exactly these strings):
@@ -103,7 +115,7 @@ Signal types (use exactly these strings):
 - pipeline_prioritization: discontinuing, pausing, deprioritizing or "seeking external options" for a program; narrowing focus to lead assets. Polarity bullish for the deprioritized assets.
 - bd_hire: appointment of a Chief Business Officer, head of business development, corporate development or licensing. Polarity bullish.
 - cfo_cbo_change: departure or appointment of CFO, CBO or CEO (transition, resignation). Polarity neutral unless the text ties it to a partnering or funding strategy.
-- going_concern_language: "substantial doubt about ability to continue as a going concern", runway shorter than 12 months, need to raise capital to fund operations. Polarity bullish.
+- going_concern_language: ONLY the auditor's going-concern paragraph or management's present-tense conclusion that substantial doubt exists ("these conditions raise substantial doubt about the Company's ability to continue as a going concern", "management has concluded that substantial doubt exists"). Quote the sentence that contains the conclusion. NOT going_concern_language: risk-factor hypotheticals ("could / may raise substantial doubt"), doubt that "has been alleviated", "prepared assuming the Company will continue as a going concern", or a generic need for additional funding. Polarity bullish.
 
 Rules:
 1. Report only statements ABOUT THE COMPANY ITSELF, not about counterparties, competitors, or generic risk-factor hypotheticals ("if we are unable to raise capital we may need to ..."). Hypothetical boilerplate is not a signal; skip it.
@@ -483,7 +495,8 @@ export async function runManagementIntent(
     filings: { ...(cursor.state.filings ?? {}) },
   };
 
-  async function writeRows(rows: IntentSignalRow[]): Promise<void> {
+  async function writeRows(input: IntentSignalRow[]): Promise<void> {
+    const rows = input.filter(keepIntentSignal);
     if (rows.length === 0) return;
     const { error } = await supabase
       .from('company_intent_signals')
