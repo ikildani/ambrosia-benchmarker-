@@ -11,6 +11,7 @@ import {
   DEFAULT_TABLE_COLUMNS,
   DEFAULT_UI,
   EMPTY_FILTERS,
+  MULTI_FACET_KEYS,
   TABLE_COLUMNS,
   cleanColumns,
   parseRadarState,
@@ -20,7 +21,7 @@ import {
 } from '@/lib/radar/client/filter-schema';
 import { radarReducer } from '@/lib/radar/client/use-radar-state';
 import { viewIsDirty, viewSummary, viewToFilters, viewColumns } from '@/lib/radar/client/saved-view';
-import { sanitizeViewFilters, savedViewFieldsSchema } from '@/app/api/radar/_lib/view-schema';
+import { sanitizeViewFilters, savedViewFieldsSchema, viewFiltersInputSchema } from '@/app/api/radar/_lib/view-schema';
 import { MANDATE_TEMPLATES } from '@/lib/radar/client/mandate-templates';
 import type { RadarSavedView } from '@/lib/radar/client/api-types';
 
@@ -160,5 +161,13 @@ describe('mandate templates', () => {
   it('includes a preclinical-inclusive template for first-in-class scouting', () => {
     const scout = MANDATE_TEMPLATES.find(t => t.id === 'large-pharma-first-in-class-scout')!;
     expect(scout.filters.phase_min).toBe('preclinical');
+  });
+});
+
+describe('saved views and new facets', () => {
+  it('keeps every multi-select facet, including "rights open in"', () => {
+    const parsed = viewFiltersInputSchema.parse({ open_in: ['japan'] });
+    expect(sanitizeViewFilters(parsed).open_in).toEqual(['japan']);
+    for (const key of MULTI_FACET_KEYS) expect(Object.keys(viewFiltersInputSchema.shape)).toContain(key);
   });
 });
