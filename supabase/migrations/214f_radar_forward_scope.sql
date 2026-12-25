@@ -166,6 +166,7 @@ BEGIN
     SELECT field, count(*) AS n, avg(agrees::int) AS share
     FROM public.radar_qa_human_reviews
     WHERE field IN ('owner', 'availability', 'duplicate') AND reviewed_at >= now() - interval '60 days' AND agrees IS NOT NULL
+      AND reviewer LIKE 'claude-review%'  -- 217: evidence-checked audits only (owner's Dec 24 decision)
     GROUP BY field
   )
   SELECT jsonb_build_object(
