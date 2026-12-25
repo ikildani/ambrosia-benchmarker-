@@ -150,6 +150,12 @@ export interface TrialRow {
   lead_sponsor_name: string | null;
   registry: string | null;
   last_update_posted: string | null;
+  /** Registry page for non-CT.gov rows (migration 216). */
+  source_url?: string | null;
+  /** 'ictrp' for rows loaded from the WHO ICTRP export: show the WHO attribution. */
+  data_source?: string | null;
+  source_register?: string | null;
+  ictrp_processed_date?: string | null;
 }
 
 export interface CatalystRow {

@@ -119,7 +119,23 @@ function trialFromRow(t: Row): TrialRow {
     lead_sponsor_name: (t.lead_sponsor_name as string | null) ?? null,
     registry: (t.registry as string | null) ?? null,
     last_update_posted: (t.last_update_posted as string | null) ?? null,
+    source_url: (t.source_url as string | null) ?? null,
+    data_source: (t.data_source as string | null) ?? null,
+    source_register: (t.source_register as string | null) ?? null,
+    ictrp_processed_date: (t.ictrp_processed_date as string | null) ?? null,
   };
+}
+
+const TRIAL_COLUMNS = 'nct_id, trial_title, phase, status, enrollment_count, start_date, primary_completion_date, completion_date, locations_countries, conditions, is_collaboration, collaborator_names, lead_sponsor_name, registry, last_update_posted';
+/** Source / attribution columns from migration 216 (WHO ICTRP). */
+const TRIAL_SOURCE_COLUMNS = 'source_url, data_source, source_register, ictrp_processed_date';
+
+/** Trials for the brief; retries without the migration-216 columns if they are not there yet. */
+async function loadTrials(supabase: SupabaseClient, nctIds: string[]): Promise<{ data: Row[] | null; error: { message: string } | null }> {
+  const full = await supabase.from('company_trials').select(`${TRIAL_COLUMNS}, ${TRIAL_SOURCE_COLUMNS}`).in('nct_id', nctIds);
+  if (!full.error || !/column/i.test(full.error.message)) return { data: (full.data ?? null) as Row[] | null, error: full.error };
+  const base = await supabase.from('company_trials').select(TRIAL_COLUMNS).in('nct_id', nctIds);
+  return { data: (base.data ?? null) as Row[] | null, error: base.error };
 }
 
 const STATUS_RANK: Record<string, number> = {
@@ -192,9 +208,7 @@ export async function loadAssetBrief(supabase: SupabaseClient, assetId: string, 
       return { comps: [] as DealComp[], relaxation: 'none' as const, excludedApprovedMA: 0 };
     }),
     nctIds.length > 0
-      ? supabase.from('company_trials')
-          .select('nct_id, trial_title, phase, status, enrollment_count, start_date, primary_completion_date, completion_date, locations_countries, conditions, is_collaboration, collaborator_names, lead_sponsor_name, registry, last_update_posted')
-          .in('nct_id', nctIds.slice(0, TRIALS_LIMIT))
+      ? loadTrials(supabase, nctIds.slice(0, TRIALS_LIMIT))
       : Promise.resolve({ data: [] as Row[], error: null }),
     // Optional table (Workstream C/D). A missing relation is a soft failure.
     supabase.from('asset_catalysts')

@@ -11,6 +11,7 @@ import type { AssetBrief } from './types';
 import { escapeHtml } from '@/lib/radar/notifications';
 import { fmtM, fmtRoyalty, fmtDate, fmtNum, label, fmtPhaseDb, territoryLabel, sourceLabel, factorLabel, GAP_LABELS } from './format';
 import { termsHeadline, disagreementNote, HEADLINE_RULE_TEXT } from '@/lib/radar/terms-headline';
+import { trialSourceLink } from '@/lib/trials/source-link';
 
 const MAX_TRIALS = 12;
 const MAX_COMPS = 10;
@@ -185,16 +186,21 @@ export function buildBriefHtml(brief: AssetBrief, opts: { generatedAt?: Date; ba
       ${compRowsIntel ? `<div style="margin-top:5px;">${compRowsIntel}</div>` : ''}
     </div>`;
 
-  const trialRows = trials.slice(0, MAX_TRIALS).map(t => `
+  const trialRows = trials.slice(0, MAX_TRIALS).map(t => {
+    const src = trialSourceLink(t);
+    const idCell = src.href ? `<a href="${esc(src.href)}">${esc(src.label)}</a>` : esc(src.label);
+    const attribution = src.attribution ? `<br><span class="muted" style="font-size:8px;">${esc(src.attribution)}</span>` : '';
+    return `
     <tr>
-      <td class="mono"><a href="https://clinicaltrials.gov/study/${esc(t.nct_id)}">${esc(t.nct_id)}</a></td>
+      <td class="mono">${idCell}${attribution}</td>
       <td>${esc(label(t.phase))}</td>
       <td>${esc((t.status || '—').replace(/_/g, ' '))}</td>
       <td>${esc(fmtDate(t.primary_completion_date))}</td>
       <td class="r mono">${esc(fmtNum(t.enrollment_count))}</td>
       <td>${esc(t.locations_countries.slice(0, 5).join(', '))}${t.locations_countries.length > 5 ? ` +${t.locations_countries.length - 5}` : ''}</td>
       <td>${esc((t.trial_title || '').slice(0, 90))}</td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 
   const catalystRows = catalysts.slice(0, 6).map(c => `<span class="pill">${esc(fmtDate(c.date))} · ${esc(c.title)}</span>`).join('');
 

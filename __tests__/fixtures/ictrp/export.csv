@@ -1,0 +1,28 @@
+﻿TrialID,Last_Refreshed_on,Public_title,Scientific_title,Acronym,Primary_sponsor,Date_registration,Date_registration3,Export_date,Source_Register,web_address,Recruitment_Status,other_records,Inclusion_agemin,Inclusion_agemax,Inclusion_gender,Date_enrollement,Target_size,Study_type,Study_design,Phase,Countries,Contact_Firstname,Contact_Lastname,Contact_Address,Contact_Email,Contact_Tel,Contact_Affiliation,Inclusion_Criteria,Exclusion_Criteria,Condition,Intervention,Primary_outcome,results_date_posted,results_date_completed,results_url_link,Retrospective_flag,Bridging_flag_truefalse,Bridged_type,results_yes_no,Secondary_IDs,Source_Support,Secondary_Sponsor
+NCT06000001,,,,,Example Pharma Inc.,,,15/12/2026,ClinicalTrials.gov,,,,,,,,,Interventional,,Phase 2,,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,Drug: EXP-101,,,,,,,,,,,
+EUCTR2024-000123-45-DE,,,,,Example Pharma GmbH,,,15/12/2026,EUCTR,,,,,,,,,Interventional clinical trial of medicinal product,,"Human pharmacology (Phase I): yes
+Therapeutic exploratory (Phase II): no",,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,Product Name: EXP-102,,,,,,,,,,,
+CTIS2024-512345-12-00,,,,,Example Pharma AB,,,15/12/2026,CTIS,,,,,,,,,Interventional,,Phase 3,,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,EXP-103,,,,,,,,,,,
+ChiCTR2400081234,9 December 2026,示例药物治疗晚期实体瘤的I期研究,A phase I study of SYN-2001 tablets in advanced solid tumours,,"Synthetic Biopharma Co., Ltd.",05/02/2024,20240205,15/12/2026,ChiCTR,https://www.chictr.org.cn/showprojEN.html?proj=999999,Recruiting,,,,,2024-03-01,,Interventional study,,Phase 1,China,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,Advanced solid tumour,Experimental group:SYN-2001 tablets 100 mg qd;Control group:Placebo;,,,,,,,,,NCT06999999,"Synthetic Biopharma Co., Ltd.",
+ChiCTR2400081235,9 December 2026,Case series of a surgical technique,,,Synthetic City People's Hospital,,,15/12/2026,ChiCTR,,Completed,,,,,,,Interventional study,,N/A:0,China,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,Case series:Nil;,,,,,,,,,,,
+CTRI/2025/01/012345,1 December 2026,A trial of SYN-77 in type 2 diabetes,"A randomised, double-blind trial of SYN-77, ""a novel"" agent, in type 2 diabetes",,Synthetic Laboratories Ltd,10/01/2025,,15/12/2026,CTRI,http://ctri.nic.in/Clinicaltrials/pmaindet2.php?trialid=1,Not Recruiting,,,,,,,Interventional,,Phase 2/ Phase 3,India,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,Health Condition 1: E11- Type 2 diabetes mellitus,Intervention1: SYN-77: 10 mg once daily oral tablet<br>Comparator Agent: Placebo: matching tablet,,,2026-06-30,,,,,,,,
+ACTRN12625000123456,2 December 2026,Observational cohort of asthma,,,Synthetic University,,,15/12/2026,ANZCTR,,,,,,,,,Observational,,Not Applicable,Australia;New Zealand,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,No intervention,,,,,,,,,,,
+JPRN-jRCT2031250123,3 December 2026,SYN-55 in atopic dermatitis,,,Synthetic Seiyaku K.K.,,,15/12/2026,JPRN,,Recruiting,,,,,,,Interventional,,第II相,Japan,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,Atopic dermatitis,Drug: SYN-55 subcutaneous injection,,,,,,,,,,,
+JPRN-UMIN000054321,3 December 2026,Exercise program for elderly,,,Synthetic Medical University,,,15/12/2026,JPRN,,,,,,,,,Interventional,,Not applicable,Japan,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,Exercise training 3 times a week,,,,,,,,,,,
+ISRCTN12345678,4 December 2026,Synthetic vaccine trial,,,Synthetic Vaccines plc,,,15/12/2026,ISRCTN,,,,,,,,,Interventional,,Phase III,United Kingdom,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,Biological: SYN-VAX vaccine,,,,,,,,,,,
+XYZ-0001,,,,,Nobody,,,15/12/2026,Unknown Register,,,,,,,,,Interventional,,2,,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,Drug: X,,,,,,,,,,,
+KCT0009999,5 December 2026,Investigator study of SYN-9,,,Synthetic National University Hospital,,,15/12/2026,CRiS,,,,,,,,,Interventional Study,,Phase 2,"Korea, Republic of",Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,Drug : SYN-9 5 mg,,,,,,,,,,"Synthetic Pharmaceutical Co., Ltd.",
+TCTR20250101001,6 December 2026,Herbal granules for cough,,,Synthetic Herbal Company Limited,,,15/12/2026,TCTR,,,,,,,,,Interventional,,Phase 4 study,Thailand,Jane,Testperson,1 Synthetic Road,jane.testperson@example.invalid,+00 0000 0000,Synthetic Affiliation,"Adults
+aged 18+",None,,Drug: Synthetic cough granules 5 g tid,,,,,,,,,,,
