@@ -20,6 +20,7 @@ import { AssetSidebar } from './AssetSidebar';
 import { SectionCard, btnSecondary } from './ui';
 import { AssetNotes } from '@/components/radar/team/AssetNotes';
 import { ActivityFeed } from '@/components/radar/team/ActivityFeed';
+import { VerificationPanel } from '@/components/radar/buyside/VerificationPanel';
 
 const TABS = [
   { key: 'overview', label: 'Overview', sections: ['intent', 'terms'] },
@@ -111,6 +112,7 @@ export function AssetBriefPage({ brief, viewer }: { brief: AssetBrief; viewer: B
             <div id="brief-content" className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
               <TabPanels className="min-w-0 space-y-6">
                 <TabPanel className="space-y-6 focus:outline-none" unmount={false}>
+                  {viewer.is_admin && <VerificationPanel assetId={brief.asset.id} companyName={brief.owner.company_name} />}
                   <ScoreWaterfall score={brief.score} trend={brief.trend} />
                   <PredictedTerms terms={brief.terms} asset={brief.asset} />
                 </TabPanel>

@@ -20,6 +20,7 @@ import { daysUntil, fmtDate, fmtRelative, fmtRightsAvailable, phaseShort, shortL
 import { MODALITY_COLORS } from './Landscape';
 import { ScoreCell } from './ScoreCell';
 import { AvailabilityTag, CountryTag, FOCUS_RING, OwnerTypeChip, PartnershipTag, cn } from './ui';
+import { VerifiedBadge, useVerificationBadges, type VerificationBadgeInfo } from '@/components/radar/buyside/VerifiedBadge';
 
 export const ROW_HEIGHT = 60;
 const GAP_PX = 12; // gap-x-3
@@ -45,6 +46,8 @@ interface Props {
 
 export function AssetTable({ rows, sort, dir, onSort, compareIds, compareFull, onToggleCompare, height, loading, columns, onFilterCompany, companyFilter }: Props) {
   const router = useRouter();
+  // Client-ready verification badges (admins only; migration 220).
+  const badges = useVerificationBadges(useMemo(() => rows.map(r => r.program_key), [rows]));
   const visible = useMemo(() => {
     const wanted = new Set(columns ?? DEFAULT_TABLE_COLUMNS);
     return TABLE_COLUMNS.filter(c => c.always || wanted.has(c.key));
@@ -239,6 +242,7 @@ export function AssetTable({ rows, sort, dir, onSort, compareIds, compareFull, o
                   onToggleCompare={onToggleCompare}
                   onFilterCompany={onFilterCompany}
                   companyActive={!!companyFilter?.includes(row.company_name)}
+                  badge={row.program_key ? badges[row.program_key] : undefined}
                 />
               ))}
             </div>
@@ -298,7 +302,7 @@ function Stacked({ top, bottom, title }: { top: ReactNode; bottom?: ReactNode; t
   );
 }
 
-function Cell({ col, row, inCompare, compareFull, onToggleCompare, onFilterCompany, companyActive }: {
+function Cell({ col, row, inCompare, compareFull, onToggleCompare, onFilterCompany, companyActive, badge }: {
   col: TableColumn;
   row: FeedRow;
   inCompare: boolean;
@@ -306,6 +310,7 @@ function Cell({ col, row, inCompare, compareFull, onToggleCompare, onFilterCompa
   onToggleCompare: (id: string) => void;
   onFilterCompany?: (companyName: string) => void;
   companyActive?: boolean;
+  badge?: VerificationBadgeInfo;
 }) {
   const right = col.align === 'right' ? 'text-right' : '';
   switch (col.key) {
@@ -346,6 +351,7 @@ function Cell({ col, row, inCompare, compareFull, onToggleCompare, onFilterCompa
             {programLabel(row)}
           </Link>
           <div className="flex min-w-0 items-center gap-1.5">
+            <VerifiedBadge info={badge} />
             <PartnershipTag status={row.partnership_status} />
             <AvailabilityTag reasons={row.availability_reasons} />
             {(row.program_assets ?? 1) > 1 && (

@@ -242,4 +242,6 @@ export interface BriefViewer {
   user_id: string | null;
   has_team: boolean;
   team_name: string | null;
+  /** Ambrosia admin (ADMIN_EMAILS): shows the client-use verification checklist (migration 220). */
+  is_admin?: boolean;
 }
